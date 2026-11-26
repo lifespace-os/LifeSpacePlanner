@@ -18,7 +18,8 @@ import { useLanguage } from "@/components/language-provider"
 import { boardLabel, columnLabel } from "@/lib/kanban-names"
 import { goalTaskCounts, taskStates } from "@/lib/dashboard"
 import { newId } from "@/lib/workspace"
-import { finishedCard, nextCopy, todayIso } from "@/lib/repeat"
+import { todayIso } from "@/lib/repeat"
+import { moveStatus, planMove } from "@/lib/kanban-move"
 import { useMission } from "@/components/mission-provider"
 import { useTrash } from "@/components/trash-provider"
 import { belowIds, ringCardsOf } from "@/lib/ring-focus"
@@ -177,35 +178,17 @@ export function KanbanScreen() {
   }, [cards])
 
   const moveCard = (cardId: string, targetBoard: KanbanBoardId, columnId: string, beforeId: string | null) => {
-    const card = cards.find((item) => item.id === cardId)
-    const column = columnsByBoard[targetBoard].find((item) => item.id === columnId)
-    if (!card || !column) return
-    const sameSpot = card.boardId === targetBoard && card.columnId === columnId
-    const held = cards.filter(
-      (item) => item.boardId === targetBoard && item.columnId === columnId && item.id !== cardId && !item.inResults,
-    ).length
-    if (column.limit !== undefined && !sameSpot && held >= column.limit) {
-      setStatus(t("kanban.full", { column: columnLabel(t, column), limit: column.limit }))
-      return
-    }
-    const nextOne = column.kind === "done" && !isInDone(card) ? nextCopy(card, todayIso(), newId("card")) : null
-    setCards((previous) => {
-      const rest = previous.filter((item) => item.id !== cardId)
-      const index = beforeId ? rest.findIndex((item) => item.id === beforeId) : -1
-      const at = index < 0 ? rest.length : index
-      const doneAt = column.kind === "done" ? (card.doneAt ?? todayIso()) : undefined
-      const moved = { ...(nextOne ? finishedCard(card) : card), boardId: targetBoard, columnId, doneAt }
-      return [...rest.slice(0, at), moved, ...rest.slice(at), ...(nextOne ? [nextOne] : [])]
-    })
-    const targetName = boardLabel(t, targetBoard)
-    const sourceColumn = columnsByBoard[card.boardId].find((item) => item.id === card.columnId)
-    const copyNote = nextOne ? t("kanban.copyNote", { column: sourceColumn ? columnLabel(t, sourceColumn) : "" }) : ""
-    const columnName = columnLabel(t, column)
-    setStatus(
-      (targetBoard === card.boardId
-        ? t("kanban.movedSimple", { title: card.title, column: columnName })
-        : t("kanban.movedCross", { title: card.title, column: columnName, board: targetName })) + copyNote,
+    const plan = planMove(
+      cards,
+      columnsByBoard,
+      { cardId, boardId: targetBoard, columnId, beforeId },
+      todayIso(),
+      () => newId("card"),
     )
+    if (!plan) return
+    const title = cards.find((item) => item.id === cardId)?.title ?? ""
+    if (plan.kind === "moved") setCards(plan.cards)
+    setStatus(moveStatus(t, plan, title))
   }
 
   const moveToBoard = (cardId: string, targetBoard: KanbanBoardId) => {

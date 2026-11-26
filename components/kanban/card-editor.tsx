@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useId, useRef, useState } from "react"
+import clsx from "clsx"
 import { X } from "lucide-react"
 import { useGoals } from "@/components/goals-provider"
 import { useLanguage } from "@/components/language-provider"
@@ -52,12 +53,16 @@ type Props = {
   onClose: () => void
   onSave: () => void
   onRevert: () => void
+  /** Draws the window as a sheet rising from the bottom edge, with larger touch targets. Used on phones. */
+  sheet?: boolean
+  /** Extra content above the text field, such as the phone's "Move to..." action. */
+  extra?: React.ReactNode
 }
 
 const FIELD =
   "w-full rounded-md border border-line bg-board px-2.5 py-1.5 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
 
-export function CardEditor({ card, draft, dirty, onChange, onClose, onSave, onRevert }: Props) {
+export function CardEditor({ card, draft, dirty, onChange, onClose, onSave, onRevert, sheet = false, extra }: Props) {
   const { t } = useLanguage()
   const id = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -107,7 +112,7 @@ export function CardEditor({ card, draft, dirty, onChange, onClose, onSave, onRe
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4"
+      className={clsx("fixed inset-0 z-50 flex justify-center bg-ink/40", sheet ? "items-end" : "items-center p-4")}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -119,7 +124,12 @@ export function CardEditor({ card, draft, dirty, onChange, onClose, onSave, onRe
         aria-labelledby={`${id}-heading`}
         data-card-window={card.id}
         onKeyDown={onKeyDown}
-        className="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-lg border border-line bg-card shadow-xl"
+        className={clsx(
+          "flex w-full flex-col overflow-hidden border border-line bg-card shadow-xl",
+          sheet
+            ? "max-h-[92dvh] rounded-t-2xl border-b-0 pb-[env(safe-area-inset-bottom)] [&_input]:text-base [&_input[type=date]]:min-h-11 [&_input[type=time]]:min-h-11 [&_textarea]:text-base"
+            : "max-h-full max-w-lg rounded-lg",
+        )}
       >
         <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-3.5">
           <div>
@@ -132,7 +142,10 @@ export function CardEditor({ card, draft, dirty, onChange, onClose, onSave, onRe
             type="button"
             aria-label={t("common.close")}
             onClick={onClose}
-            className="-mr-1.5 flex size-8 items-center justify-center rounded text-ink-soft hover:bg-line/50 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+            className={clsx(
+              "-mr-1.5 flex items-center justify-center rounded text-ink-soft hover:bg-line/50 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent",
+              sheet ? "size-11" : "size-8",
+            )}
           >
             <X aria-hidden="true" className="size-4" />
           </button>
@@ -146,6 +159,7 @@ export function CardEditor({ card, draft, dirty, onChange, onClose, onSave, onRe
           }}
         >
           <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
+            {extra}
             <div>
               <label htmlFor={`${id}-text`} className="mb-1.5 block text-sm font-medium text-ink">
                 {t("editor.text")}
@@ -286,8 +300,8 @@ export function CardEditor({ card, draft, dirty, onChange, onClose, onSave, onRe
             <div className="flex items-center gap-1">
               <button
                 type="button"
-  onClick={() => archiveTask(card.id)}
-  className="rounded px-2 py-1.5 text-sm text-ink hover:bg-line/50 focus-visible:outline-2 focus-visible:outline-accent"
+                onClick={() => archiveTask(card.id)}
+  className={clsx("rounded px-2 py-1.5 text-sm text-ink hover:bg-line/50 focus-visible:outline-2 focus-visible:outline-accent", sheet && "min-h-11")}
   >
   {t("archive.archive")}
               </button>
@@ -295,7 +309,10 @@ export function CardEditor({ card, draft, dirty, onChange, onClose, onSave, onRe
                 type="button"
                 onClick={onRevert}
                 disabled={!dirty}
-                className="rounded px-2 py-1.5 text-sm text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:invisible"
+                className={clsx(
+                  "rounded px-2 py-1.5 text-sm text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:invisible",
+                  sheet && "min-h-11",
+                )}
               >
                 {t("editor.revert")}
               </button>
@@ -304,14 +321,20 @@ export function CardEditor({ card, draft, dirty, onChange, onClose, onSave, onRe
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-md border border-line px-3.5 py-1.5 text-sm text-ink hover:bg-line/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className={clsx(
+                  "rounded-md border border-line px-3.5 py-1.5 text-sm text-ink hover:bg-line/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                  sheet && "min-h-11",
+                )}
               >
                 {t("common.close")}
               </button>
               <button
                 type="submit"
                 disabled={issue !== null || !dirty}
-                className="rounded-md bg-ink px-3.5 py-1.5 text-sm font-medium text-board hover:bg-ink/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40"
+                className={clsx(
+                  "rounded-md bg-ink px-3.5 py-1.5 text-sm font-medium text-board hover:bg-ink/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40",
+                  sheet && "min-h-11",
+                )}
               >
                 {t("common.save")}
               </button>

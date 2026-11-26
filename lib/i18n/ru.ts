@@ -468,7 +468,7 @@ export const ru: Record<keyof typeof en, string> & ExtraPluralForms = {
   "dashboard.sheet.lived": "Прожито",
   "dashboard.sheet.thisWeek": "Эта неделя",
   "dashboard.sheet.later": "Впереди",
-  "dashboard.sheet.weeksLived": "Прожи����о недель",
+  "dashboard.sheet.weeksLived": "Прожи������о недель",
   "dashboard.sheet.weeksLeft": "Осталось недель",
   "dashboard.sheet.total": "Всего {cards}.",
   "gantt.moved": "Задача «{title}» перенесена: {result}.",
@@ -710,6 +710,29 @@ export const ru: Record<keyof typeof en, string> & ExtraPluralForms = {
   "trash.confirmAll.body.few": "{count} карточки в корзине будут удалены окончательно вместе с картинками, если ими больше ничто не пользуется. Это нельзя отменить.",
   "trash.confirmAll.body.many": "{count} карточек в корзине будут удалены окончательно вместе с картинками, если ими больше ничто не пользуется. Это нельзя отменить.",
   "trash.confirmAll.body.other": "{count} карточки в корзине будут удалены окончательно вместе с картинками, если ими больше ничто не пользуется. Это нельзя отменить.",
+
+  // mobile layout
+  "mobile.tabs": "Основные разделы",
+  "mobile.tab.kanban": "Канбан",
+  "mobile.tab.today": "Сегодня",
+  "mobile.board": "Доска",
+  "mobile.columns": "Колонки",
+  "mobile.cards.one": "{count} карточка",
+  "mobile.cards.few": "{count} карточки",
+  "mobile.cards.many": "{count} карточек",
+  "mobile.cards.other": "{count} карточки",
+  "mobile.limitAria": "занято {count} мест из {limit}",
+  "mobile.empty": "В этой колонке нет карточек.",
+  "mobile.moveTo": "Переместить в…",
+  "mobile.moveCurrent": "Сейчас здесь",
+  "mobile.moveFull": "Заполнена, {count} из {limit}",
+  "mobile.moveCancel": "Скрыть список",
+  "mobile.today.empty": "На сегодня ничего не запланировано.",
+  "mobile.today.readOnly": "Только просмотр. Меняйте задачи на вкладке «Канбан».",
+  "mobile.today.tasks.one": "{count} задача",
+  "mobile.today.tasks.few": "{count} задачи",
+  "mobile.today.tasks.many": "{count} задач",
+  "mobile.today.tasks.other": "{count} задачи",
 
   // END
 }

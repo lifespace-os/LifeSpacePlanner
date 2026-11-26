@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next"
 import { Geist, Newsreader } from "next/font/google"
-import { AppNav } from "@/components/app-nav"
+import { ResponsiveShell } from "@/components/mobile/responsive-shell"
 import { GoalsProvider } from "@/components/goals-provider"
 import { KanbanProvider } from "@/components/kanban/kanban-provider"
 import { LanguageProvider } from "@/components/language-provider"
@@ -42,9 +42,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <KanbanProvider>
                   <VisionProvider>
                     <TrashProvider>
-                      <AppNav />
                       <NudgeRunner />
-                      {children}
+                      <ResponsiveShell>{children}</ResponsiveShell>
                     </TrashProvider>
                   </VisionProvider>
                 </KanbanProvider>

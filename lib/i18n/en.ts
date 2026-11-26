@@ -675,5 +675,24 @@ export const en = {
   "trash.confirmAll.body.one": "The 1 card in the trash will be removed for good, with its picture if nothing else uses it. This cannot be undone.",
   "trash.confirmAll.body.other": "All {count} cards in the trash will be removed for good, with their pictures if nothing else uses them. This cannot be undone.",
 
+  // mobile layout
+  "mobile.tabs": "Main sections",
+  "mobile.tab.kanban": "Kanban",
+  "mobile.tab.today": "Today",
+  "mobile.board": "Board",
+  "mobile.columns": "Columns",
+  "mobile.cards.one": "{count} card",
+  "mobile.cards.other": "{count} cards",
+  "mobile.limitAria": "{count} of {limit} places used",
+  "mobile.empty": "No cards in this column.",
+  "mobile.moveTo": "Move to…",
+  "mobile.moveCurrent": "Here now",
+  "mobile.moveFull": "Full, {count} of {limit}",
+  "mobile.moveCancel": "Hide the list",
+  "mobile.today.empty": "Nothing planned for today.",
+  "mobile.today.readOnly": "Read only. Change tasks on the Kanban tab.",
+  "mobile.today.tasks.one": "{count} task",
+  "mobile.today.tasks.other": "{count} tasks",
+
   // END
 } as const
