@@ -689,6 +689,8 @@ export const en = {
   "mobile.moveCurrent": "Here now",
   "mobile.moveFull": "Full, {count} of {limit}",
   "mobile.moveCancel": "Hide the list",
+  "mobile.dragPicked": "Holding “{title}”. Drop it on a column name above, or hold at the screen edge to change column.",
+  "mobile.dragStays": "“{title}” stays in {column}.",
   "mobile.today.empty": "Nothing planned for today.",
   "mobile.today.readOnly": "Read only. Change tasks on the Kanban tab.",
   "mobile.today.tasks.one": "{count} task",
