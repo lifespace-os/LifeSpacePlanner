@@ -365,26 +365,25 @@ export function CardMenu({
           </>
         ) : null}
         {wand ? (
-          <>
-            <button
-              type="button"
-              disabled={!wand.available}
-              aria-describedby={wand.available ? undefined : "wand-unavailable"}
-              onClick={() => {
-                wand.onOpen()
-                onClose()
-              }}
-              className={clsx(itemClass, "disabled:cursor-not-allowed disabled:opacity-50")}
-            >
-              <Wand2 className="size-4 text-ink-soft" aria-hidden="true" />
-              {t("wand.card")}
-            </button>
+          <button
+            type="button"
+            disabled={!wand.available}
+            aria-label={wand.available ? undefined : `${t("wand.card")}. ${t("wand.unavailable")}`}
+            title={wand.available ? undefined : t("wand.unavailable")}
+            onClick={() => {
+              wand.onOpen()
+              onClose()
+            }}
+            className={clsx(itemClass, "disabled:cursor-not-allowed disabled:opacity-50")}
+          >
+            <Wand2 className="size-4 text-ink-soft" aria-hidden="true" />
+            {t("wand.card")}
             {wand.available ? null : (
-              <p id="wand-unavailable" className="px-2 pb-1 text-xs leading-snug text-ink-soft">
-                {t("wand.unavailable")}
-              </p>
+              <span aria-hidden="true" className="ml-auto whitespace-nowrap pl-2 text-[11px] text-ink-soft">
+                {t("wand.unavailable.short")}
+              </span>
             )}
-          </>
+          </button>
         ) : null}
         {showEditWords ? (
           <button type="button" onClick={onEdit} className={itemClass}>
