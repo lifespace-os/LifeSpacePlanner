@@ -1,7 +1,7 @@
 "use client"
 
 import clsx from "clsx"
-import { Link2, Maximize, Minus, Plus } from "lucide-react"
+import { Link2, Maximize, Minus, Plus, Wand2 } from "lucide-react"
 import { useT } from "@/components/language-provider"
 
 const buttonClass =
@@ -18,7 +18,10 @@ export function ZoomControls({
   linksAvailable = false,
   allLinks = false,
   onToggleAllLinks,
+  wand,
 }: {
+  /** Suggest hashtags for the selected cards, or the cards in view. */
+  wand?: { available: boolean; label: string; onOpen: () => void }
   zoom: number
   canZoomIn: boolean
   canZoomOut: boolean
@@ -58,6 +61,18 @@ export function ZoomControls({
       <button type="button" onClick={onFit} aria-label="Fit all cards" title="Fit all cards" className={buttonClass}>
         <Maximize className="size-4" aria-hidden="true" />
       </button>
+      {wand ? (
+        <button
+          type="button"
+          disabled={!wand.available}
+          aria-label={wand.available ? wand.label : `${wand.label}. ${t("wand.unavailable")}`}
+          title={wand.available ? wand.label : t("wand.unavailable")}
+          onClick={wand.onOpen}
+          className={buttonClass}
+        >
+          <Wand2 className="size-4" aria-hidden="true" />
+        </button>
+      ) : null}
       {linksAvailable && onToggleAllLinks ? (
         <button
           type="button"

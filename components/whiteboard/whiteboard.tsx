@@ -8,6 +8,11 @@ import { storeImage } from "@/lib/media"
 import { useMission } from "@/components/mission-provider"
 import { useWorkspace, useWorkspaceSlice } from "@/components/workspace-provider"
 import { newId, type WorkspaceBoard } from "@/lib/workspace"
+import { createNote } from "@/lib/notes"
+import { useKanban } from "@/components/kanban/kanban-provider"
+import { useAssistantConfigured } from "@/components/use-assistant-status"
+import { applyTags, structuralTags } from "@/lib/tags"
+import { TagSuggestionsDialog, type SuggestTarget } from "./tag-suggestions-dialog"
 import clsx from "clsx"
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, X } from "lucide-react"
 import {
@@ -534,6 +539,67 @@ export function Whiteboard() {
     setNotes((prev) => prev.map((note) => (note.id === id ? change(note) : note)))
   }, [])
 
+  const wandConfigured = useAssistantConfigured() === true
+  const [suggestTargets, setSuggestTargets] = useState<SuggestTarget[] | null>(null)
+  const [wandNotice, setWandNotice] = useState<string | null>(null)
+  const wandNoticeTimer = useRef<number | undefined>(undefined)
+  useEffect(
+    () => () => {
+      if (wandNoticeTimer.current !== undefined) window.clearTimeout(wandNoticeTimer.current)
+    },
+    [],
+  )
+  const structuralSet = useMemo(
+    () => new Set(structuralTags(rings.flatMap((ring) => ring.tags)).map((tag) => tag.toLowerCase())),
+    [rings],
+  )
+
+  const openSuggestions = useCallback(
+    (list: Note[]) => {
+      const targets = list
+        .filter((note) => note.text.trim().length > 0)
+        .map((note) => ({ id: note.id, text: note.text, hashtags: note.hashtags }))
+      if (targets.length === 0) {
+        if (wandNoticeTimer.current !== undefined) window.clearTimeout(wandNoticeTimer.current)
+        setWandNotice(t("wand.noCards"))
+        wandNoticeTimer.current = window.setTimeout(() => {
+          wandNoticeTimer.current = undefined
+          setWandNotice(null)
+        }, 5000)
+        return
+      }
+      setMenu(null)
+      setSuggestTargets(targets)
+    },
+    [t],
+  )
+
+  const suggestForBoard = useCallback(() => {
+    const picked = selectedIds.length > 0 ? notes.filter((note) => selectedIds.includes(note.id)) : null
+    if (picked) {
+      openSuggestions(picked)
+      return
+    }
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const left = -view.x / view.zoom
+    const top = -view.y / view.zoom
+    const right = left + viewport.clientWidth / view.zoom
+    const bottom = top + viewport.clientHeight / view.zoom
+    openSuggestions(
+      notes.filter((note) => {
+        const width = note.width ?? CARD_WIDTH
+        const height = note.height ?? CARD_MIN_HEIGHT
+        return note.x < right && note.x + width > left && note.y < bottom && note.y + height > top
+      }),
+    )
+  }, [notes, selectedIds, view, openSuggestions])
+
+  const acceptSuggestion = useCallback(
+    (id: string, tags: string[]) => updateNote(id, (note) => applyTags(note, tags)),
+    [updateNote],
+  )
+
   const setFreeLine = useCallback((a: string, b: string, on: boolean) => {
     setNotes((prev) =>
       prev.map((note) => {
@@ -555,21 +621,9 @@ export function Whiteboard() {
       const id = newId("card")
       const area = layer ? areaTagAt(layer.areas, worldX, worldY) : null
       const levelTag = goalFormOn ? (goalView === "life" ? "life-goal" : "project-goal") : null
+      const rotation = Math.round((Math.random() * 4 - 2) * 10) / 10
       setNotes((prev) => {
-        const maxZ = prev.reduce((max, note) => Math.max(max, note.z), 0)
-        const card: Note = {
-          id,
-          text: "",
-          color,
-          hashtags: [],
-          x: Math.round(worldX - CARD_WIDTH / 2),
-          y: Math.round(worldY - CARD_MIN_HEIGHT / 2),
-          rotation: Math.round((Math.random() * 4 - 2) * 10) / 10,
-          z: maxZ + 1,
-          mission: null,
-          labels: {},
-          task: null,
-        }
+        const { note: card } = createNote(prev, { id, text: "", color, rotation }, { x: worldX, y: worldY })
         if (levelTag) return [...prev, setGoalLevel(card, levelTag, ringsRef.current)]
         return [...prev, layer ? retag(card, layer.tags, area) : card]
       })
@@ -588,23 +642,7 @@ export function Whiteboard() {
     const id = newId("card")
     const rect = viewportRef.current?.getBoundingClientRect()
     const center = screenToWorld((rect?.left ?? 0) + (rect?.width ?? 0) / 2, (rect?.top ?? 0) + (rect?.height ?? 0) / 2)
-    setNotes((prev) => {
-      const maxZ = prev.reduce((max, note) => Math.max(max, note.z), 0)
-      const card: Note = {
-        id,
-        text: "",
-        color: dockColor,
-        hashtags: [],
-        x: Math.round(center.x - CARD_WIDTH / 2),
-        y: Math.round(center.y - CARD_MIN_HEIGHT / 2),
-        rotation: 0,
-        z: maxZ + 1,
-        mission: null,
-        labels: {},
-        task: null,
-      }
-      return [...prev, card]
-    })
+    setNotes((prev) => createNote(prev, { id, text: "", color: dockColor, rotation: 0 }, center).notes)
     return id
   }, [dockColor, screenToWorld])
 
@@ -1814,7 +1852,20 @@ export function Whiteboard() {
           linksAvailable={boardLinksOn}
           allLinks={allBoardLinks}
           onToggleAllLinks={() => setAllBoardLinks((on) => !on)}
+          wand={{
+            available: wandConfigured,
+            label: selectedIds.length > 0 ? t("wand.board.selected") : t("wand.board.view"),
+            onOpen: suggestForBoard,
+          }}
         />
+        {wandNotice ? (
+          <div
+            role="status"
+            className="pointer-events-auto absolute bottom-24 left-1/2 max-w-72 -translate-x-1/2 rounded-lg border border-line bg-board/95 px-3 py-2 text-xs leading-relaxed text-ink shadow-[0_12px_32px_-14px_rgba(35,39,43,0.45)] backdrop-blur"
+          >
+            {wandNotice}
+          </div>
+        ) : null}
         {mapOn || graphOn ? null : (
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2">
             <CardDock
@@ -1927,8 +1978,18 @@ export function Whiteboard() {
               ? { onFile: (file) => void attachImage(menuNote.id, file), onRemove: () => removeImage(menuNote.id) }
               : undefined
           }
+          wand={{ available: wandConfigured, onOpen: () => openSuggestions([menuNote]) }}
           onEdit={() => startEdit(menuNote.id)}
           onDelete={() => deleteNote(menuNote.id)}
+        />
+      ) : null}
+
+      {suggestTargets ? (
+        <TagSuggestionsDialog
+          targets={suggestTargets}
+          structural={structuralSet}
+          onAccept={acceptSuggestion}
+          onClose={() => setSuggestTargets(null)}
         />
       ) : null}
     </main>

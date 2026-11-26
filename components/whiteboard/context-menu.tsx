@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import clsx from "clsx"
-import { Hash, ImageOff, ImagePlus, PencilLine, Plus, Trash2, X } from "lucide-react"
+import { Hash, ImageOff, ImagePlus, PencilLine, Plus, Trash2, Wand2, X } from "lucide-react"
 import { useT } from "@/components/language-provider"
 import { TagInput } from "@/components/tag-input"
 import { IMAGE_ACCEPT } from "@/lib/media"
@@ -111,6 +111,7 @@ export function CardMenu({
   fields,
   showEditWords,
   image,
+  wand,
   onEdit,
   onDelete,
   onClose,
@@ -139,6 +140,8 @@ export function CardMenu({
   showEditWords: boolean
   /** Absent on the Map and the Graph, where the card is not drawn and a picture would not show. */
   image?: { onFile: (file: File) => void; onRemove: () => void }
+  /** Suggest hashtags for this card. Available is false when the server has no AI configured. */
+  wand?: { available: boolean; onOpen: () => void }
   onEdit: () => void
   onDelete: () => void
   onClose: () => void
@@ -359,6 +362,28 @@ export function CardMenu({
                 {t("whiteboard.image.remove")}
               </button>
             ) : null}
+          </>
+        ) : null}
+        {wand ? (
+          <>
+            <button
+              type="button"
+              disabled={!wand.available}
+              aria-describedby={wand.available ? undefined : "wand-unavailable"}
+              onClick={() => {
+                wand.onOpen()
+                onClose()
+              }}
+              className={clsx(itemClass, "disabled:cursor-not-allowed disabled:opacity-50")}
+            >
+              <Wand2 className="size-4 text-ink-soft" aria-hidden="true" />
+              {t("wand.card")}
+            </button>
+            {wand.available ? null : (
+              <p id="wand-unavailable" className="px-2 pb-1 text-xs leading-snug text-ink-soft">
+                {t("wand.unavailable")}
+              </p>
+            )}
           </>
         ) : null}
         {showEditWords ? (
