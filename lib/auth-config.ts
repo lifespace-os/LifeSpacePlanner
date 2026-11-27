@@ -50,6 +50,15 @@ export function sanitizeUserId(raw: unknown): string | null {
   return kept === "" ? null : kept
 }
 
+/**
+ * The id a person's folder is named after: the provider's own account id (for Google, the `sub`).
+ * Without an adapter Auth.js hands every OAuth sign-in a fresh random `user.id`, so that value must never be used.
+ * Returns null when the provider gave no usable account id; the sign-in is then refused.
+ */
+export function stableUserId(account: { providerAccountId?: unknown } | null | undefined): string | null {
+  return sanitizeUserId(account?.providerAccountId)
+}
+
 /** A same-origin path to return to after sign-in, or "/" for anything else. */
 export function safeCallbackPath(raw: unknown) {
   if (typeof raw !== "string") return "/"

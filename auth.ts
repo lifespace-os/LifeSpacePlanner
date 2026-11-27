@@ -1,6 +1,6 @@
 import NextAuth from "next-auth"
 import Google from "next-auth/providers/google"
-import { isEmailAllowed } from "@/lib/auth-config"
+import { isEmailAllowed, stableUserId } from "@/lib/auth-config"
 
 declare module "next-auth" {
   interface Session {
@@ -24,12 +24,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt" },
   pages: { signIn: "/signin", error: "/signin" },
   callbacks: {
-    signIn({ profile }) {
+    signIn({ account, profile }) {
+      if (!stableUserId(account)) return false
       if (profile?.email_verified === false) return false
       return isEmailAllowed(profile?.email)
     },
-    jwt({ token, user }) {
-      if (user?.id) token.sub = user.id
+    jwt({ token, account }) {
+      // `account` is only present on sign-in. Later refreshes keep the id that is already on the token.
+      const stable = stableUserId(account)
+      if (stable) token.sub = stable
       return token
     },
     session({ session, token }) {

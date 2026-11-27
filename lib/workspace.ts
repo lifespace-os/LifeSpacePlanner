@@ -152,6 +152,11 @@ export function demoWorkspace(): WorkspaceDoc {
   }
 }
 
+/** What a person with no saved workspace starts from: the usual columns, rings and layout, but no cards or notes. */
+export function emptyWorkspace(): WorkspaceDoc {
+  return withEmptyBoard(demoWorkspace())
+}
+
 export function parseWorkspace(value: unknown): { ok: true; doc: WorkspaceDoc } | { ok: false; reason: string } {
   if (!isRecord(value)) return fail("The workspace file is not an object.")
   if (value.version !== 1) return fail("The workspace file needs version 1.")

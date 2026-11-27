@@ -1,10 +1,11 @@
 "use client"
 
 import { Fragment, createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
-import { WORKSPACE_URL, demoWorkspace, parseWorkspace, type WorkspaceDoc, type WorkspaceSliceKey } from "@/lib/workspace"
+import { WORKSPACE_URL, emptyWorkspace, parseWorkspace, type WorkspaceDoc, type WorkspaceSliceKey } from "@/lib/workspace"
 
 const SAVE_DELAY = 500
 const LOAD_TIMEOUT_MS = 20_000
+const TOUCH_EVENTS = ["pointerdown", "keydown", "input", "change", "paste", "drop"] as const
 
 export type SaveStatus = "saving" | "saved" | "error" | "conflict" | null
 
@@ -29,6 +30,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const pending = useRef<WorkspaceDoc | null>(null)
   const timer = useRef<number | null>(null)
   const blocked = useRef(false)
+  const unsaved = useRef(false)
+  const touched = useRef(false)
+  const startingJson = useRef("")
   const flushRef = useRef<(keepalive: boolean) => void>(() => {})
   const inflight = useRef<Promise<void>>(Promise.resolve())
   const [epoch, setEpoch] = useState(0)
@@ -63,6 +67,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         return
       }
       savedRevision.current = payload.revision
+      unsaved.current = false
       const current = docRef.current
       if (current) {
         const saved = { ...current, revision: payload.revision }
@@ -100,6 +105,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       await inflight.current
       if (blocked.current) return false
       const incoming = { ...next, revision: savedRevision.current }
+      unsaved.current = false
       docRef.current = incoming
       pending.current = incoming
       setDoc(incoming)
@@ -112,6 +118,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const schedule = useCallback((next: WorkspaceDoc) => {
     if (blocked.current) return
+    // A person with no saved file starts from an empty workspace. Nothing is written until they have
+    // touched the page and changed something, so load-time effects can never create the file.
+    if (unsaved.current && (!touched.current || JSON.stringify(next) === startingJson.current)) return
     pending.current = next
     if (timer.current !== null) window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => flushRef.current(false), SAVE_DELAY)
@@ -143,13 +152,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           return
         }
         if (body.doc == null) {
-          const demo = demoWorkspace()
-          docRef.current = demo
+          const empty = emptyWorkspace()
+          docRef.current = empty
           savedRevision.current = 0
-          setDoc(demo)
+          unsaved.current = true
+          touched.current = false
+          startingJson.current = JSON.stringify(empty)
+          setDoc(empty)
           setPhase("ready")
           return
         }
+        unsaved.current = false
         const parsed = parseWorkspace(body.doc)
         if (!parsed.ok) {
           setError(parsed.reason)
@@ -180,9 +193,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const onHide = () => {
       if (document.visibilityState === "hidden") flushNow()
     }
+    const onTouch = (event: Event) => {
+      if (event.isTrusted) touched.current = true
+    }
+    for (const name of TOUCH_EVENTS) window.addEventListener(name, onTouch, true)
     window.addEventListener("pagehide", flushNow)
     document.addEventListener("visibilitychange", onHide)
     return () => {
+      for (const name of TOUCH_EVENTS) window.removeEventListener(name, onTouch, true)
       window.removeEventListener("pagehide", flushNow)
       document.removeEventListener("visibilitychange", onHide)
       if (timer.current !== null) window.clearTimeout(timer.current)

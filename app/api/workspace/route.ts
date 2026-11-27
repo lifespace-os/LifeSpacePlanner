@@ -5,6 +5,8 @@ import { parseWorkspace, type WorkspaceDoc } from "@/lib/workspace"
 
 export const dynamic = "force-dynamic"
 
+const NO_STORE = { "Cache-Control": "no-store" }
+
 function seedFile() {
   return process.env.LIFESPACE_SEED || path.join(process.cwd(), "data", "workspace.json")
 }
@@ -16,9 +18,9 @@ export async function GET() {
   const guard = await requireUser()
   if (!guard.ok) return guard.response
   const stored = await readStored(guard.paths.workspaceFile)
-  if (stored.missing) return Response.json({ doc: null })
+  if (stored.missing) return Response.json({ doc: null }, { headers: NO_STORE })
   if ("error" in stored) return Response.json({ error: stored.error }, { status: 422 })
-  return Response.json({ doc: stored.doc })
+  return Response.json({ doc: stored.doc }, { headers: NO_STORE })
 }
 
 /** Writes the workspace when the caller's revision still matches the file. */
@@ -53,7 +55,7 @@ export async function PUT(request: Request) {
   const temporary = `${filePath}.tmp`
   await writeFile(temporary, JSON.stringify(next, null, 2))
   await rename(temporary, filePath)
-  return Response.json({ revision: next.revision })
+  return Response.json({ revision: next.revision }, { headers: NO_STORE })
 }
 
 async function readStored(filePath: string): Promise<Stored> {

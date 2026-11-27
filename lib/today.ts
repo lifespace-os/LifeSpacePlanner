@@ -9,7 +9,8 @@ export type TodayTask = {
 }
 
 /**
- * The tasks for one day: every card in a "To do, today" column, and every card that starts or ends that day.
+ * The tasks for one day: every card in a "To do, today" column that has no date or is dated that day,
+ * and every card that starts or ends that day.
  * A task kept on several boards counts once. Open tasks come first, in time order; finished ones follow.
  */
 export function todayTasks(
@@ -20,8 +21,10 @@ export function todayTasks(
   const byTask = new Map<string, TodayTask>()
   for (const card of cards) {
     if (card.inResults) continue
-    const planned = card.columnId === TODAY_COLUMN_ID
+    const hasDate = Boolean(card.since || card.due)
     const dated = card.since === today || card.due === today
+    // A card in the today column that is dated to another day is not today's work.
+    const planned = card.columnId === TODAY_COLUMN_ID && (!hasDate || dated)
     if (!planned && !dated) continue
 
     const done = columnsByBoard[card.boardId]?.find((column) => column.id === card.columnId)?.kind === "done"
