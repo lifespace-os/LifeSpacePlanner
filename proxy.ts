@@ -1,6 +1,7 @@
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server"
 import { auth } from "@/auth"
 import { isAuthEnabled, isEmailAllowed } from "@/lib/auth-config"
+import { signInRedirectUrl } from "@/lib/auth-redirect"
 
 const signedIn = auth((request) => {
   const { pathname, search } = request.nextUrl
@@ -15,9 +16,7 @@ const signedIn = auth((request) => {
     return NextResponse.json({ error: "unauthorized" }, { status: 401, headers: { "Cache-Control": "no-store" } })
   }
 
-  // A relative Location keeps the public address right when the app sits behind Railway's proxy.
-  const back = encodeURIComponent(`${pathname}${search}`)
-  return new NextResponse(null, { status: 307, headers: { Location: `/signin?callbackUrl=${back}` } })
+  return NextResponse.redirect(signInRedirectUrl(request.nextUrl, pathname, search), 307)
 })
 
 /** With sign-in on, every page and API route needs a session. With it off, nothing is blocked. */

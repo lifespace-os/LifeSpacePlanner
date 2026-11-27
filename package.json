@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build && node scripts/prepare-standalone.mjs",
-    "start": "next start",
+    "start": "node .next/standalone/server.js",
     "test": "vitest run",
     "app": "electron .",
     "pack": "npm run build && node scripts/stage-app.mjs && electron-builder --mac --dir"
