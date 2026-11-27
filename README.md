@@ -23,8 +23,16 @@ Optional:
 | `ALLOWED_EMAILS` | Comma-separated list. When set, only these emails may sign in (case-insensitive). Others see "This account is not allowed." The check runs in the sign-in callback and again on every request. |
 | `OWNER_EMAIL` | The person who inherits the existing single workspace on the first signed-in deploy (see below). |
 | `AUTH_DISABLED` | Set to `true` to switch sign-in off even when the Google variables are set. |
+| `CARDS_API_KEY` | Secret for `GET /api/workspace/cards` (`X-API-Key` header). If unset, the endpoint always returns 401. Not used by the UI. |
+| `CARDS_API_USER_ID` | The user folder id (the Google account id) that this key may read. If unset or not a usable id, the endpoint returns 503 after a valid key. |
 
 When on, every page and every `/api` route needs a session, except `/signin`, `/api/auth/*` and Next static assets. Pages redirect to `/signin?callbackUrl=...`; API routes answer `401` with `{ "error": "unauthorized" }`.
+
+### Cards API (read-only, for scripts and LLMs)
+
+`GET /api/workspace/cards` lists one person's live cards (whiteboard notes and kanban tasks; trash and archive are left out) as `{ cards: [...] }`. Add `?type=mission`, `backlog` or `day-task` to filter. Each card has `id`, `type`, `title`, `content`, `position`, `hashtags`, `suggested_hashtags`, `boardId` and `columnId`. `suggested_hashtags` are suggestions only and are never written to the workspace.
+
+The route is sessionless and fails closed: it needs the `X-API-Key` header to match `CARDS_API_KEY` (401 otherwise, including when the variable is unset) and `CARDS_API_USER_ID` to name the folder to read (503 otherwise). It reads one file and writes nothing: no seed copy, no new folder. `proxy.ts` lets only this exact path through without a session; every other route is guarded as before. The UI never calls it.
 
 ### Create the Google OAuth client
 

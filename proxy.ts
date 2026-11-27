@@ -8,6 +8,8 @@ const signedIn = auth((request) => {
   if (pathname === "/signin" || pathname.startsWith("/signin/") || pathname.startsWith("/api/auth/")) {
     return NextResponse.next()
   }
+  // Sessionless on purpose: this one route checks its own X-API-Key and answers 401 itself.
+  if (pathname === "/api/workspace/cards") return NextResponse.next()
 
   const user = request.auth?.user
   if (user?.id && isEmailAllowed(user.email)) return NextResponse.next()
