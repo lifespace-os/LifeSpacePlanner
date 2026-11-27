@@ -21,12 +21,8 @@ function sameSecret(given: string, expected: string) {
   return timingSafeEqual(a, b)
 }
 
-/**
- * Checks the X-API-Key header and finds the one folder the key may read.
- * Fails closed: an unset key always gives 401, and an unusable user id gives 503 without reading anything.
- */
-export function checkCardsApiAccess(headers: HeaderSource, env: Env = process.env): CardsApiAccess {
-  const expected = env.CARDS_API_KEY?.trim()
+function checkAccess(headers: HeaderSource, env: Env, keyName: "CARDS_API_KEY" | "CARDS_API_WRITE_KEY"): CardsApiAccess {
+  const expected = env[keyName]?.trim()
   const given = headers.get("x-api-key")?.trim()
   if (!expected || !given) return UNAUTHORIZED
   if (!sameSecret(given, expected)) return UNAUTHORIZED
@@ -34,4 +30,20 @@ export function checkCardsApiAccess(headers: HeaderSource, env: Env = process.en
   const userId = sanitizeUserId(env.CARDS_API_USER_ID?.trim())
   if (!userId) return { ok: false, status: 503, body: { error: "cards api is not configured" } }
   return { ok: true, userId }
+}
+
+/**
+ * Checks the X-API-Key header against the read key and finds the one folder the key may read.
+ * Fails closed: an unset key always gives 401, and an unusable user id gives 503 without reading anything.
+ */
+export function checkCardsApiAccess(headers: HeaderSource, env: Env = process.env): CardsApiAccess {
+  return checkAccess(headers, env, "CARDS_API_KEY")
+}
+
+/**
+ * The same check for the write routes, against `CARDS_API_WRITE_KEY` only. The read key is never accepted here,
+ * and the write key is never accepted by the read route.
+ */
+export function checkCardsWriteAccess(headers: HeaderSource, env: Env = process.env): CardsApiAccess {
+  return checkAccess(headers, env, "CARDS_API_WRITE_KEY")
 }

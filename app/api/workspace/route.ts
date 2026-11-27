@@ -1,7 +1,8 @@
-import { mkdir, readFile, rename, writeFile } from "fs/promises"
+import { mkdir, readFile, writeFile } from "fs/promises"
 import path from "path"
 import { requireUser } from "@/lib/auth-guard"
 import { parseWorkspace, type WorkspaceDoc } from "@/lib/workspace"
+import { readStoredWorkspace, writeWorkspaceAtomic } from "@/lib/workspace-file"
 
 export const dynamic = "force-dynamic"
 
@@ -51,40 +52,16 @@ export async function PUT(request: Request) {
   }
 
   const next: WorkspaceDoc = { ...parsed.doc, revision: body.baseRevision + 1 }
-  await mkdir(path.dirname(filePath), { recursive: true })
-  const temporary = `${filePath}.tmp`
-  await writeFile(temporary, JSON.stringify(next, null, 2))
-  await rename(temporary, filePath)
+  await writeWorkspaceAtomic(filePath, next)
   return Response.json({ revision: next.revision }, { headers: NO_STORE })
 }
 
 async function readStored(filePath: string): Promise<Stored> {
-  try {
-    return await readWorkspaceFile(filePath)
-  } catch (error) {
-    if (!isEnoent(error)) return { missing: false, error: "Could not read the workspace file." }
-  }
+  const first = await readStoredWorkspace(filePath)
+  if (!first.missing) return first
   const copied = await copySeed(filePath)
   if (!copied) return { missing: true }
-  try {
-    return await readWorkspaceFile(filePath)
-  } catch (error) {
-    if (isEnoent(error)) return { missing: true }
-    return { missing: false, error: "Could not read the workspace file." }
-  }
-}
-
-async function readWorkspaceFile(filePath: string): Promise<Stored> {
-  const text = await readFile(filePath, "utf8")
-  let json: unknown
-  try {
-    json = JSON.parse(text)
-  } catch {
-    return { missing: false, error: "The workspace file is not valid JSON." }
-  }
-  const parsed = parseWorkspace(json)
-  if (!parsed.ok) return { missing: false, error: parsed.reason }
-  return { missing: false, doc: parsed.doc }
+  return readStoredWorkspace(filePath)
 }
 
 /** Copies a valid seed once. A broken seed is left unused, and an existing file is never replaced. */

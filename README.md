@@ -24,7 +24,8 @@ Optional:
 | `OWNER_EMAIL` | The person who inherits the existing single workspace on the first signed-in deploy (see below). |
 | `AUTH_DISABLED` | Set to `true` to switch sign-in off even when the Google variables are set. |
 | `CARDS_API_KEY` | Secret for `GET /api/workspace/cards` (`X-API-Key` header). If unset, the endpoint always returns 401. Not used by the UI. |
-| `CARDS_API_USER_ID` | The user folder id (the Google account id) that this key may read. If unset or not a usable id, the endpoint returns 503 after a valid key. |
+| `CARDS_API_USER_ID` | The user folder id (the Google account id) that these keys may read and write. If unset or not a usable id, the cards API returns 503 after a valid key. |
+| `CARDS_API_WRITE_KEY` | Secret for the cards write routes (`X-API-Key`). If unset, every write route returns 401. Separate from `CARDS_API_KEY`: the read key cannot write, and the write key cannot read through `GET`. Not used by the UI. |
 
 When on, every page and every `/api` route needs a session, except `/signin`, `/api/auth/*` and Next static assets. Pages redirect to `/signin?callbackUrl=...`; API routes answer `401` with `{ "error": "unauthorized" }`.
 
@@ -33,6 +34,39 @@ When on, every page and every `/api` route needs a session, except `/signin`, `/
 `GET /api/workspace/cards` lists one person's live cards (whiteboard notes and kanban tasks; trash and archive are left out) as `{ cards: [...] }`. Add `?type=mission`, `backlog` or `day-task` to filter. Each card has `id`, `type`, `title`, `content`, `position`, `hashtags`, `suggested_hashtags`, `boardId` and `columnId`. `suggested_hashtags` are suggestions only and are never written to the workspace.
 
 The route is sessionless and fails closed: it needs the `X-API-Key` header to match `CARDS_API_KEY` (401 otherwise, including when the variable is unset) and `CARDS_API_USER_ID` to name the folder to read (503 otherwise). It reads one file and writes nothing: no seed copy, no new folder. `proxy.ts` lets only this exact path through without a session; every other route is guarded as before. The UI never calls it.
+
+### Cards API (write, for scripts and LLMs)
+
+| Route | What it does |
+| --- | --- |
+| `POST /api/workspace/cards` | Creates a card. `type` is `mission` (whiteboard note), `backlog` or `day-task` (kanban task; `columnId` is required). Answers `201`. |
+| `PATCH /api/workspace/cards/{id}` | Changes `title`, `content`, `color`, `hashtags` or `position` of a live card. A kanban card has only `title` and `hashtags`. |
+| `POST` / `DELETE /api/workspace/cards/{id}/tags` | Adds or removes one hashtag, body `{ "tag": "want" }`. Adding a tag the card has, or removing one it lacks, changes nothing and keeps the revision. |
+| `POST /api/workspace/cards/{id}/to-kanban` | Turns a whiteboard card into a kanban task, body `{ "boardId", "columnId" }`. |
+| `PATCH /api/workspace/kanban/{id}` | Moves or reorders a kanban card, body `{ "boardId", "columnId", "beforeId" }`, with the same column limits and Done rules as the board. |
+
+There is no route that deletes a card. Trash and archive cards answer `404`.
+
+**Access.** The routes are sessionless and fail closed. They need `X-API-Key` to match `CARDS_API_WRITE_KEY` (401 otherwise, including when the variable is unset). The read key `CARDS_API_KEY` is never accepted here. `CARDS_API_USER_ID` names the folder (503 if unusable). `proxy.ts` lets through only `/api/workspace/cards`, `/api/workspace/cards/*` and `/api/workspace/kanban/*` without a session; `/api/workspace` and every other route stay guarded. The UI never calls these routes.
+
+**Revision.** Every write must say which revision it is based on, with an `If-Match` header (`5` or `"5"`) or an `expectedRevision` field in the JSON body. Without one the answer is `400`. If it is not the current revision the answer is `409` with `{ "error", "revision" }`: read the cards again and retry. A success returns the new `revision` and the changed `card`. Writes use the same temp-file-and-rename step as `PUT /api/workspace`. A missing file starts from an empty workspace (never the sample story). Bodies over 16 KiB are refused.
+
+```sh
+curl -X POST "$BASE_URL/api/workspace/cards" \
+  -H "X-API-Key: $CARDS_API_WRITE_KEY" \
+  -H "If-Match: $REVISION" \
+  -H "Content-Type: application/json" \
+  -d '{ "type": "day-task", "title": "Water the plants", "columnId": "today" }'
+
+curl -X POST "$BASE_URL/api/workspace/cards/$CARD_ID/tags" \
+  -H "X-API-Key: $CARDS_API_WRITE_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{ \"tag\": \"home\", \"expectedRevision\": $REVISION }"
+```
+
+**`to-kanban` is a move, not a copy.** The whiteboard card leaves `notes` and a new task with a new `t-...` id is added; its `fromCard` keeps the origin marks. The old id then answers `404`. It answers `422` when the note has no text, when other cards hang under it on the goal map, or when the target column is full.
+
+**Open tabs.** A signed-in tab does not poll. After an API write, reload the app to see the change. A tab that tries to save before reloading shows the existing "Data changed in another tab" message.
 
 ### Create the Google OAuth client
 

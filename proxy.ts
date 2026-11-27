@@ -3,13 +3,22 @@ import { auth } from "@/auth"
 import { isAuthEnabled, isEmailAllowed } from "@/lib/auth-config"
 import { signInRedirectUrl } from "@/lib/auth-redirect"
 
+/** Only the cards API and the kanban move route skip the session. `/api/workspace` itself and every other path do not. */
+function isCardsApiPath(pathname: string) {
+  return (
+    pathname === "/api/workspace/cards" ||
+    pathname.startsWith("/api/workspace/cards/") ||
+    pathname.startsWith("/api/workspace/kanban/")
+  )
+}
+
 const signedIn = auth((request) => {
   const { pathname, search } = request.nextUrl
   if (pathname === "/signin" || pathname.startsWith("/signin/") || pathname.startsWith("/api/auth/")) {
     return NextResponse.next()
   }
-  // Sessionless on purpose: this one route checks its own X-API-Key and answers 401 itself.
-  if (pathname === "/api/workspace/cards") return NextResponse.next()
+  // Sessionless on purpose: the machine cards API checks its own X-API-Key and answers 401 itself.
+  if (isCardsApiPath(pathname)) return NextResponse.next()
 
   const user = request.auth?.user
   if (user?.id && isEmailAllowed(user.email)) return NextResponse.next()
