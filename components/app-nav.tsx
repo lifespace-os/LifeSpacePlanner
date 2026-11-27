@@ -5,6 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import clsx from "clsx"
 import { Settings } from "lucide-react"
+import { NavAccount } from "@/components/account/nav-account"
 import { CardSearch } from "@/components/search/card-search"
 import { ViewsMenu } from "@/components/views-menu"
 import { useWorkspace } from "@/components/workspace-provider"
@@ -165,6 +166,7 @@ export function AppNav() {
             ))}
           </ul>
         </nav>
+        <NavAccount />
       </div>
     </header>
   )

@@ -468,7 +468,7 @@ export const ru: Record<keyof typeof en, string> & ExtraPluralForms = {
   "dashboard.sheet.lived": "Прожито",
   "dashboard.sheet.thisWeek": "Эта неделя",
   "dashboard.sheet.later": "Впереди",
-  "dashboard.sheet.weeksLived": "Прожи��������о недель",
+  "dashboard.sheet.weeksLived": "Прожи����������о недель",
   "dashboard.sheet.weeksLeft": "Осталось недель",
   "dashboard.sheet.total": "Всего {cards}.",
   "gantt.moved": "Задача «{title}» перенесена: {result}.",
@@ -735,6 +735,21 @@ export const ru: Record<keyof typeof en, string> & ExtraPluralForms = {
   "mobile.today.tasks.few": "{count} задачи",
   "mobile.today.tasks.many": "{count} задач",
   "mobile.today.tasks.other": "{count} задачи",
+
+  "auth.signin.title": "Вход",
+  "auth.signin.lead": "Ваши карточки видны только вашему аккаунту Google.",
+  "auth.signin.google": "Продолжить с Google",
+  "auth.signin.working": "Открываем Google…",
+  "auth.signin.notAllowed": "Этому аккаунту вход не разрешён.",
+  "auth.signin.failed": "Войти не получилось. Попробуйте ещё раз.",
+  "auth.signin.language": "Язык",
+  "auth.signin.newHere": "Впервые здесь? При первом входе через Google аккаунт создаётся сам.",
+  "account.title": "Аккаунт",
+  "account.signedInAs": "Вы вошли как {email}",
+  "account.signOut": "Выйти",
+  "account.signingOut": "Выходим…",
+  "account.local": "Вход выключен. Ваши карточки хранятся на этом компьютере.",
+  "account.open": "Аккаунт и настройки",
 
   // END
 }

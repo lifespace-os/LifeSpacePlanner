@@ -1,11 +1,9 @@
 import { mkdir, readFile, rename, writeFile } from "fs/promises"
 import path from "path"
-import { dataDir } from "@/lib/data-dir"
+import { requireUser } from "@/lib/auth-guard"
 import { parseWorkspace, type WorkspaceDoc } from "@/lib/workspace"
 
-function workspaceFile() {
-  return path.join(dataDir(), "workspace.json")
-}
+export const dynamic = "force-dynamic"
 
 function seedFile() {
   return process.env.LIFESPACE_SEED || path.join(process.cwd(), "data", "workspace.json")
@@ -15,7 +13,9 @@ type Stored = { missing: true } | { missing: false; doc: WorkspaceDoc } | { miss
 
 /** Reads the workspace file. A missing file is an empty workspace, not an error. A broken file is left as it is. */
 export async function GET() {
-  const stored = await readStored()
+  const guard = await requireUser()
+  if (!guard.ok) return guard.response
+  const stored = await readStored(guard.paths.workspaceFile)
   if (stored.missing) return Response.json({ doc: null })
   if ("error" in stored) return Response.json({ error: stored.error }, { status: 422 })
   return Response.json({ doc: stored.doc })
@@ -23,6 +23,8 @@ export async function GET() {
 
 /** Writes the workspace when the caller's revision still matches the file. */
 export async function PUT(request: Request) {
+  const guard = await requireUser()
+  if (!guard.ok) return guard.response
   let body: unknown
   try {
     body = await request.json()
@@ -35,7 +37,8 @@ export async function PUT(request: Request) {
   const parsed = parseWorkspace(body.doc)
   if (!parsed.ok) return Response.json({ error: parsed.reason }, { status: 400 })
 
-  const stored = await readStored()
+  const filePath = guard.paths.workspaceFile
+  const stored = await readStored(filePath)
   if (!stored.missing && "error" in stored) return Response.json({ error: stored.error }, { status: 422 })
   const current = stored.missing ? 0 : stored.doc.revision
   if (current !== body.baseRevision) {
@@ -46,7 +49,6 @@ export async function PUT(request: Request) {
   }
 
   const next: WorkspaceDoc = { ...parsed.doc, revision: body.baseRevision + 1 }
-  const filePath = workspaceFile()
   await mkdir(path.dirname(filePath), { recursive: true })
   const temporary = `${filePath}.tmp`
   await writeFile(temporary, JSON.stringify(next, null, 2))
@@ -54,8 +56,7 @@ export async function PUT(request: Request) {
   return Response.json({ revision: next.revision })
 }
 
-async function readStored(): Promise<Stored> {
-  const filePath = workspaceFile()
+async function readStored(filePath: string): Promise<Stored> {
   try {
     return await readWorkspaceFile(filePath)
   } catch (error) {

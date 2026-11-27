@@ -1,3 +1,4 @@
+import { requireUser } from "@/lib/auth-guard"
 import { createRateLimiter, isSameOrigin, readLimitedJson } from "@/lib/assistant/guard"
 import { LlmError, completeJson, readLlmConfig } from "@/lib/assistant/llm"
 import { readSavedWorkspace } from "@/lib/assistant/saved-workspace"
@@ -19,12 +20,15 @@ function fail(status: number, error: string, headers?: Record<string, string>) {
 
 /** Suggests hashtags for up to 40 cards. Nothing is written: the person accepts or rejects each suggestion. */
 export async function POST(request: Request) {
+  const guard = await requireUser()
+  if (!guard.ok) return guard.response
+
   if (!isSameOrigin(request)) return fail(403, "forbidden_origin")
 
   const config = readLlmConfig()
   if (!config) return fail(503, "llm_not_configured")
 
-  const turn = limiter.take("assistant")
+  const turn = limiter.take(`assistant:${guard.key}`)
   if (!turn.ok) return fail(429, "rate_limited", { "Retry-After": String(turn.retryAfterSeconds) })
 
   const body = await readLimitedJson(request, MAX_REQUEST_BYTES)
@@ -34,7 +38,7 @@ export async function POST(request: Request) {
 
   try {
     const suggestions = await suggestTags(
-      { saved: await readSavedWorkspace(), complete: (messages, format) => completeJson(config, messages, format) },
+      { saved: await readSavedWorkspace(guard.paths.workspaceFile), complete: (messages, format) => completeJson(config, messages, format) },
       parsed.value,
     )
     return Response.json({ suggestions }, { headers: { "Cache-Control": "no-store" } })

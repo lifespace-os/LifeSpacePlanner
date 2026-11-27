@@ -696,5 +696,20 @@ export const en = {
   "mobile.today.tasks.one": "{count} task",
   "mobile.today.tasks.other": "{count} tasks",
 
+  "auth.signin.title": "Sign in",
+  "auth.signin.lead": "Your cards stay private to your Google account.",
+  "auth.signin.google": "Continue with Google",
+  "auth.signin.working": "Opening Google…",
+  "auth.signin.notAllowed": "This account is not allowed.",
+  "auth.signin.failed": "Sign-in did not work. Please try again.",
+  "auth.signin.language": "Language",
+  "auth.signin.newHere": "New here? The first time you continue with Google, your account is created.",
+  "account.title": "Account",
+  "account.signedInAs": "Signed in as {email}",
+  "account.signOut": "Sign out",
+  "account.signingOut": "Signing out…",
+  "account.local": "Sign-in is off. Your cards stay on this machine.",
+  "account.open": "Account and settings",
+
   // END
 } as const

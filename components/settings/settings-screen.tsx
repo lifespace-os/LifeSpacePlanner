@@ -2,6 +2,7 @@
 
 import { Check } from "lucide-react"
 import { useEffect, useId, useRef, useState } from "react"
+import { AccountSection } from "@/components/account/account-section"
 import { ToggleSwitch } from "@/components/kanban/toggle-switch"
 import { useLanguage, useT } from "@/components/language-provider"
 import { ConfirmDialog } from "@/components/settings/confirm-dialog"
@@ -64,6 +65,7 @@ export function SettingsScreen() {
         <BackupSection />
         <LifeSection />
         <NudgeSection />
+        <AccountSection className="border-t border-line pt-6" />
         <p className="border-t border-line pt-6 text-sm text-ink-soft">
           {t("settings.footer")}
         </p>
