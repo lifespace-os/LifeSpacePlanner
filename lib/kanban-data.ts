@@ -235,7 +235,42 @@ export const KANBAN_BOARDS: { id: KanbanBoardId; name: string }[] = [
   { id: "day", name: "Day" },
 ]
 
+/** The default for a new board. The saved `column.limit` is what every check reads. */
 export const TODAY_LIMIT = 4
+export const TODAY_LIMIT_MIN = 1
+export const TODAY_LIMIT_MAX = 99
+
+export function isValidLimit(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= TODAY_LIMIT_MIN && value <= TODAY_LIMIT_MAX
+}
+
+/** Typed text to a limit: a whole number from 1 to 99. Empty, 0, negatives and decimals are rejected. */
+export function parseLimitInput(text: string): number | null {
+  const clean = text.trim()
+  if (!/^\d{1,2}$/.test(clean)) return null
+  const value = Number(clean)
+  return isValidLimit(value) ? value : null
+}
+
+/**
+ * A column that carries a `limit` key keeps it only when it is a whole number from 1 to 99; otherwise it falls back to
+ * the default. A column without the key stays without one. Returns the same object when nothing needed fixing.
+ */
+export function normalizeColumnLimits(columnsByBoard: Record<KanbanBoardId, KanbanColumn[]>): Record<KanbanBoardId, KanbanColumn[]> {
+  let changed = false
+  const next = { ...columnsByBoard }
+  for (const boardId of Object.keys(columnsByBoard) as KanbanBoardId[]) {
+    const list = columnsByBoard[boardId]
+    if (!Array.isArray(list)) continue
+    const fixed = list.map((column) => {
+      if (!("limit" in column) || column.limit === undefined || isValidLimit(column.limit)) return column
+      changed = true
+      return { ...column, limit: TODAY_LIMIT }
+    })
+    next[boardId] = fixed
+  }
+  return changed ? next : columnsByBoard
+}
 
 function dailyColumns(): KanbanColumn[] {
   return [

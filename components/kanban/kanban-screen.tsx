@@ -245,6 +245,10 @@ export function KanbanScreen() {
   const renameColumn = (columnId: string, name: string) =>
     updateColumns((list) => list.map((column) => (column.id === columnId ? { ...column, name } : column)))
 
+  /** Lowering the limit below the current count moves nothing: the column just refuses new tasks until it is under again. */
+  const setColumnLimit = (columnId: string, limit: number) =>
+    updateColumns((list) => list.map((column) => (column.id === columnId ? { ...column, limit } : column)))
+
   const shiftColumn = (columnId: string, direction: -1 | 1) =>
     updateColumns((list) => {
       const index = list.findIndex((column) => column.id === columnId)
@@ -361,6 +365,7 @@ export function KanbanScreen() {
               columns={columns}
               counts={counts}
               onRename={renameColumn}
+              onLimit={setColumnLimit}
               onMove={shiftColumn}
               onRemove={removeColumn}
               onAdd={addColumn}

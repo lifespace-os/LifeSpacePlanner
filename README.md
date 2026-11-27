@@ -66,6 +66,8 @@ curl -X POST "$BASE_URL/api/workspace/cards/$CARD_ID/tags" \
 
 **`to-kanban` is a move, not a copy.** The whiteboard card leaves `notes` and a new task with a new `t-...` id is added; its `fromCard` keeps the origin marks. The old id then answers `404`. It answers `422` when the note has no text, when other cards hang under it on the goal map, or when the target column is full.
 
+**The Today limit is a per-board setting (default 4).** It is set in the column editor of each board and stored in that column's `limit`. The write API honours it: moving or converting a card into a full column answers `422`. Lowering the limit below the current count never moves or deletes a task; the column just refuses new ones until it is under the limit again.
+
 **Open tabs.** A signed-in tab does not poll. After an API write, reload the app to see the change. A tab that tries to save before reloading shows the existing "Data changed in another tab" message.
 
 ### Create the Google OAuth client

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { ArrowLeft, ArrowRight, Plus, Settings2, Trash2 } from "lucide-react"
-import type { KanbanColumn } from "@/lib/kanban-data"
+import { parseLimitInput, TODAY_LIMIT_MAX, TODAY_LIMIT_MIN, type KanbanColumn } from "@/lib/kanban-data"
 import { useLanguage } from "@/components/language-provider"
 import { columnLabel } from "@/lib/kanban-names"
 
@@ -11,6 +11,7 @@ type Props = {
   columns: KanbanColumn[]
   counts: Record<string, number>
   onRename: (columnId: string, name: string) => void
+  onLimit: (columnId: string, limit: number) => void
   onMove: (columnId: string, direction: -1 | 1) => void
   onRemove: (columnId: string) => void
   onAdd: (name: string) => void
@@ -19,7 +20,68 @@ type Props = {
 const iconButton =
   "flex size-7 shrink-0 items-center justify-center rounded text-ink-soft hover:bg-line/50 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-ink-soft"
 
-export function ColumnEditor({ boardName, columns, counts, onRename, onMove, onRemove, onAdd }: Props) {
+/** The Today limit of one column. Saves on blur or Enter; a bad entry shows a message and the last good number stays. */
+function LimitField({ column, onLimit }: { column: KanbanColumn; onLimit: (limit: number) => void }) {
+  const { t } = useLanguage()
+  const saved = column.limit ?? 0
+  const [draft, setDraft] = useState(String(saved))
+  const [invalid, setInvalid] = useState(false)
+  const inputId = `limit-${column.id}`
+  const errorId = `${inputId}-error`
+
+  useEffect(() => {
+    setDraft(String(saved))
+  }, [saved])
+
+  const commit = () => {
+    const value = parseLimitInput(draft)
+    if (value === null) {
+      setInvalid(true)
+      setDraft(String(saved))
+      return
+    }
+    setInvalid(false)
+    if (value !== saved) onLimit(value)
+    setDraft(String(value))
+  }
+
+  return (
+    <div className="mt-1 flex flex-col gap-1 pl-0.5">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={inputId} className="text-xs text-ink-soft">
+          {t("colEditor.todayLimit")}
+        </label>
+        <input
+          id={inputId}
+          type="text"
+          inputMode="numeric"
+          value={draft}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? errorId : undefined}
+          onChange={(event) => {
+            setDraft(event.target.value)
+            setInvalid(false)
+          }}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault()
+              commit()
+            }
+          }}
+          className="w-16 rounded border border-line bg-board px-2 py-1 text-right text-sm tabular-nums text-ink focus-visible:outline-2 focus-visible:outline-accent aria-[invalid=true]:border-accent"
+        />
+      </div>
+      {invalid && (
+        <p id={errorId} role="alert" className="text-xs text-accent">
+          {t("colEditor.todayLimitInvalid", { min: TODAY_LIMIT_MIN, max: TODAY_LIMIT_MAX })}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function ColumnEditor({ boardName, columns, counts, onRename, onLimit, onMove, onRemove, onAdd }: Props) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState("")
@@ -80,7 +142,8 @@ export function ColumnEditor({ boardName, columns, counts, onRename, onMove, onR
             {columns.map((column, index) => {
               const shownName = columnLabel(t, column)
               return (
-              <li key={column.id} className="flex items-center gap-0.5">
+              <li key={column.id} className="flex flex-col">
+              <div className="flex items-center gap-0.5">
                 <input
                   value={shownName}
                   aria-label={t("colEditor.nameLabel", { n: index + 1 })}
@@ -121,6 +184,8 @@ export function ColumnEditor({ boardName, columns, counts, onRename, onMove, onR
                 >
                   <Trash2 aria-hidden="true" className="size-4" />
                 </button>
+              </div>
+              {column.limit !== undefined && <LimitField column={column} onLimit={(limit) => onLimit(column.id, limit)} />}
               </li>
               )
             })}

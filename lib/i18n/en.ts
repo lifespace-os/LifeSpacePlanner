@@ -220,6 +220,8 @@ export const en = {
   "colEditor.help": "Rename, reorder, or remove. Cards in a removed column move to its neighbor.",
   "colEditor.nameLabel": "Name of column {n}",
   "colEditor.untitled": "Untitled column",
+  "colEditor.todayLimit": "Today task limit",
+  "colEditor.todayLimitInvalid": "Enter a whole number from {min} to {max}.",
   "colEditor.moveLeft": "Move {name} left",
   "colEditor.moveRight": "Move {name} right",
   "colEditor.remove": "Remove {name}",

@@ -21,6 +21,7 @@ import {
   defaultCards,
   defaultColumns,
   isCardOrigin,
+  normalizeColumnLimits,
   type ColumnKind,
   type KanbanBoardId,
   type KanbanCard,
@@ -177,7 +178,10 @@ export function parseWorkspace(value: unknown): { ok: true; doc: WorkspaceDoc } 
   if (value.trash !== undefined && !isTrashList(value.trash, isNote, isCard)) return fail("The trash in the file is not valid.")
   if (value.archive !== undefined && !isArchiveList(value.archive, isCard)) return fail("The archived tasks in the file are not valid.")
   if (value.vision !== undefined && !isVisionList(value.vision)) return fail("The Vision board in the file is not valid.")
-  return { ok: true, doc: value as WorkspaceDoc }
+  const doc = value as WorkspaceDoc
+  const columnsByBoard = normalizeColumnLimits(doc.kanban.columnsByBoard)
+  if (columnsByBoard === doc.kanban.columnsByBoard) return { ok: true, doc }
+  return { ok: true, doc: { ...doc, kanban: { ...doc.kanban, columnsByBoard } } }
 }
 
 /** Every whiteboard card and kanban task that still exists, including those in the trash and the archive. */
