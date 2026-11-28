@@ -5,16 +5,19 @@ import dynamic from "next/dynamic"
 import useSWR from "swr"
 import clsx from "clsx"
 import type { ForceGraphMethods, ForceGraphProps, LinkObject, NodeObject } from "react-force-graph-2d"
+import { CardEditor } from "@/components/kanban/card-editor"
+import { useKanban } from "@/components/kanban/kanban-provider"
 import { useLanguage } from "@/components/language-provider"
+import { draftOf, sameDraft } from "@/lib/kanban-data"
 import {
   buildTagGraph,
+  cardsFromWorkspace,
   countTags,
+  initialSpot,
   linkWidth,
   nodeRadius,
-  overlayServerTags,
   tagKey,
   truncateTitle,
-  type GraphCard,
   type GraphNode,
 } from "@/lib/tag-graph"
 
@@ -22,7 +25,7 @@ type FlatNode = GraphNode & { x?: number; y?: number; fx?: number; fy?: number }
 type FlatLink = { source: string | FlatNode; target: string | FlatNode; shared: number }
 type GraphProps = ForceGraphProps<FlatNode, FlatLink> & { graphRef?: React.Ref<ForceGraphMethods<FlatNode, FlatLink>> }
 
-/** The library is only fetched when the graph view opens, and never on the server: it needs a canvas. */
+/** The library is fetched only when this view opens, and never on the server: it needs a canvas. */
 const ForceGraph = dynamic<GraphProps>(
   () =>
     import("react-force-graph-2d").then((module) => {
@@ -36,18 +39,19 @@ const ForceGraph = dynamic<GraphProps>(
   { ssr: false },
 )
 
-type WorkspaceResponse = { doc: { kanban?: { cards?: GraphCard[] } } | null }
+const WORKSPACE_URL = "/api/workspace"
+const REFRESH_MS = 5000
 
-const fetchWorkspace = async (url: string): Promise<WorkspaceResponse> => {
+const fetchWorkspace = async (url: string): Promise<unknown> => {
   const response = await fetch(url, { cache: "no-store" })
   if (!response.ok) throw new Error(String(response.status))
   return response.json()
 }
 
-/** Where each card was left, for this visit. A card dropped by hand keeps its fixed spot. */
+/** Where each card was left during this visit. A card dropped by hand keeps its fixed spot. */
 const placed = new Map<string, { x: number; y: number; pinned: boolean }>()
 
-type Palette = { ink: string; soft: string; line: string; board: string; accent: string }
+type Palette = { ink: string; soft: string; board: string; accent: string }
 
 const readPalette = (): Palette => {
   const style = getComputedStyle(document.documentElement)
@@ -55,19 +59,26 @@ const readPalette = (): Palette => {
   return {
     ink: read("--t-ink", "#23272b"),
     soft: read("--t-ink-soft", "#5f5b53"),
-    line: read("--t-line", "#d8d2c4"),
     board: read("--t-board", "#faf7f0"),
     accent: read("--t-accent", "#2f6f5e"),
   }
 }
 
 /** The theme colors as the canvas needs them, read again when the theme changes. */
-function usePalette(): Palette | null {
-  const [palette, setPalette] = useState<Palette | null>(null)
+function usePalette(): Palette {
+  const [palette, setPalette] = useState<Palette>(() => ({
+    ink: "#23272b",
+    soft: "#5f5b53",
+    board: "#faf7f0",
+    accent: "#2f6f5e",
+  }))
   useEffect(() => {
     setPalette(readPalette())
     const observer = new MutationObserver(() => setPalette(readPalette()))
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-mode", "class", "style"] })
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "data-mode", "class", "style"],
+    })
     return () => observer.disconnect()
   }, [])
   return palette
@@ -78,57 +89,94 @@ const escapeHtml = (text: string) =>
 
 const idOf = (end: string | FlatNode) => (typeof end === "string" ? end : end.id)
 
-type Props = {
-  cards: GraphCard[]
-  onOpen: (cardId: string) => void
-  /** Space the bottom-right toggle and the bottom-left add button take, so the legend never hides under them. */
-  className?: string
-}
+/** The canvas takes any CSS color, so a theme color is mixed with transparency instead of parsed. */
+const withAlpha = (color: string, alpha: number) =>
+  `color-mix(in srgb, ${color} ${Math.round(alpha * 100)}%, transparent)`
+
+type Size = { width: number; height: number }
 
 /**
- * Cards as nodes, a link between any two that share a hashtag. Tags are read from the workspace API and
- * checked again every few seconds and when the window regains focus, so a retag made elsewhere shows up here
- * without a reload.
+ * The whiteboard's tag graph. Cards are nodes and two cards are joined when they share a hashtag. The tags come
+ * from GET /api/workspace, read again every few seconds and when the window regains focus, so a retag made
+ * elsewhere shows up without a reload. It fills its parent, which must have a definite height.
  */
-export function TagGraphView({ cards, onOpen, className }: Props) {
+export function TagGraphView() {
   const { t } = useLanguage()
   const palette = usePalette()
+  const { cards: localCards, openId, openCard, closeCard, drafts, editDraft, revertDraft, saveDraft } = useKanban()
   const frameRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<ForceGraphMethods<FlatNode, FlatLink> | null>(null)
   const fittedRef = useRef(false)
-  const [size, setSize] = useState({ width: 0, height: 0 })
+  const [size, setSize] = useState<Size>({ width: 0, height: 0 })
   const [hoverId, setHoverId] = useState<string | null>(null)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
 
-  const { data } = useSWR("/api/workspace", fetchWorkspace, {
-    refreshInterval: 15_000,
+  const { data, error } = useSWR(WORKSPACE_URL, fetchWorkspace, {
+    refreshInterval: REFRESH_MS,
     revalidateOnFocus: true,
     keepPreviousData: true,
   })
-  const serverCards = data?.doc?.kanban?.cards
-  const liveCards = useMemo(() => overlayServerTags(cards, serverCards), [cards, serverCards])
+  const cards = useMemo(() => (data === undefined ? null : cardsFromWorkspace(data)), [data])
 
-  const tags = useMemo(() => countTags(liveCards), [liveCards])
+  const tags = useMemo(() => countTags(cards ?? []), [cards])
   const selectedSignature = [...selected].sort().join(",")
-  const signature = JSON.stringify([liveCards.map((card) => [card.id, card.title, card.hashtags ?? []]), selectedSignature])
+  const signature = JSON.stringify([(cards ?? []).map((card) => [card.id, card.title, card.hashtags]), selectedSignature])
 
-  // The layout only restarts when the cards or the filter really changed, not on every poll.
+  // The simulation restarts only when the cards or the filter really changed, not on every poll.
   const built = useRef<{ signature: string; value: ReturnType<typeof makeData> } | null>(null)
-  if (built.current?.signature !== signature) built.current = { signature, value: makeData(liveCards, selected) }
+  if (built.current?.signature !== signature) built.current = { signature, value: makeData(cards ?? [], selected) }
   const { data: graphData, neighbours, linkCount } = built.current.value
+  const nodeCount = graphData.nodes.length
 
   useEffect(() => {
     fittedRef.current = false
-  }, [selectedSignature])
+  }, [signature])
+
+  const fit = useCallback((duration: number) => {
+    graphRef.current?.zoomToFit(duration, 48)
+  }, [])
 
   useEffect(() => {
     const frame = frameRef.current
     if (!frame) return
-    const measure = () => setSize({ width: frame.clientWidth, height: frame.clientHeight })
+    const measure = () => {
+      const rect = frame.getBoundingClientRect()
+      setSize((previous) =>
+        previous.width === Math.floor(rect.width) && previous.height === Math.floor(rect.height)
+          ? previous
+          : { width: Math.floor(rect.width), height: Math.floor(rect.height) },
+      )
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(frame)
     return () => observer.disconnect()
+  }, [])
+
+  const ready = size.width > 0 && size.height > 0
+
+  // Once the area has a real size, and whenever the set of nodes changes, fit the picture a moment later (the
+  // library mounts asynchronously, so the first try can find no graph yet).
+  useEffect(() => {
+    if (!ready || nodeCount === 0) return
+    const timers = [80, 400, 1200].map((delay) => window.setTimeout(() => fit(0), delay))
+    return () => timers.forEach((timer) => window.clearTimeout(timer))
+  }, [ready, nodeCount, size.width, size.height, fit])
+
+  // Dense clusters would collapse into a blob under the default forces, so links are weak and nodes push apart.
+  const tuneForces = useCallback(() => {
+    const graph = graphRef.current
+    if (!graph) return
+    const link = graph.d3Force("link") as
+      | { distance?: (value: number) => unknown; strength?: (value: (l: FlatLink) => number) => unknown }
+      | undefined
+    link?.distance?.(46)
+    link?.strength?.((l) => Math.min(0.12, 0.012 + 0.012 * l.shared))
+    const charge = graph.d3Force("charge") as
+      | { strength?: (value: number) => unknown; distanceMax?: (value: number) => unknown }
+      | undefined
+    charge?.strength?.(-34)
+    charge?.distanceMax?.(260)
   }, [])
 
   const focusId = hoverId
@@ -139,7 +187,7 @@ export function TagGraphView({ cards, onOpen, className }: Props) {
 
   const paintNode = useCallback(
     (node: NodeObject<FlatNode>, context: CanvasRenderingContext2D, scale: number) => {
-      if (!palette || node.x === undefined || node.y === undefined) return
+      if (node.x === undefined || node.y === undefined) return
       const radius = nodeRadius(node.degree)
       const dimmed = lit !== null && !lit.has(node.id)
       const hovered = node.id === focusId
@@ -154,21 +202,20 @@ export function TagGraphView({ cards, onOpen, className }: Props) {
       context.stroke()
       context.globalAlpha = dimmed ? 0.15 : 1
 
-      const showLabel = hovered || (lit?.has(node.id) ?? false) || scale >= 1.6
-      if (showLabel) {
+      if (hovered || (lit?.has(node.id) ?? false) || scale >= 1.6) {
         const fontSize = 12 / scale
         context.font = `${fontSize}px ui-sans-serif, system-ui, sans-serif`
         context.textAlign = "center"
         context.textBaseline = "top"
-        const label = hovered ? node.title : truncateTitle(node.title)
-        const width = context.measureText(label).width
+        const text = hovered ? node.title : truncateTitle(node.title)
+        const width = context.measureText(text).width
         const top = node.y + radius + 2 / scale
         context.fillStyle = palette.board
         context.globalAlpha = dimmed ? 0.1 : 0.8
         context.fillRect(node.x - width / 2 - 2 / scale, top - 1 / scale, width + 4 / scale, fontSize + 2 / scale)
         context.globalAlpha = dimmed ? 0.15 : 1
         context.fillStyle = palette.ink
-        context.fillText(label, node.x, top)
+        context.fillText(text, node.x, top)
       }
       context.globalAlpha = 1
     },
@@ -183,14 +230,21 @@ export function TagGraphView({ cards, onOpen, className }: Props) {
     context.fill()
   }, [])
 
+  const linkColors = useMemo(
+    () => ({
+      rest: withAlpha(palette.soft, linkCount > 3000 ? 0.18 : 0.45),
+      faded: withAlpha(palette.soft, 0.04),
+      lit: withAlpha(palette.accent, 0.9),
+    }),
+    [palette, linkCount],
+  )
   const linkColor = useCallback(
     (link: LinkObject<FlatNode, FlatLink>) => {
-      const base = palette?.soft ?? "#888"
-      if (!lit) return withAlpha(base, 0.55)
+      if (!lit) return linkColors.rest
       const touching = lit.has(idOf(link.source as string | FlatNode)) && lit.has(idOf(link.target as string | FlatNode))
-      return withAlpha(touching ? (palette?.accent ?? base) : base, touching ? 0.9 : 0.08)
+      return touching ? linkColors.lit : linkColors.faded
     },
-    [palette, lit],
+    [lit, linkColors],
   )
 
   const remember = (node: NodeObject<FlatNode>, pinned: boolean) => {
@@ -211,14 +265,18 @@ export function TagGraphView({ cards, onOpen, className }: Props) {
       return next
     })
 
-  const label = t("graph.canvasLabel", { cards: graphData.nodes.length, links: linkCount })
+  const label = t("graph.canvasLabel", { cards: nodeCount, links: linkCount })
+  const openCardData = openId ? (localCards.find((item) => item.id === openId) ?? null) : null
 
   return (
-    <div className={clsx("relative min-h-0 flex-1 overflow-hidden", className)}>
+    <div className="relative h-full min-h-0 w-full overflow-hidden bg-board">
       <div ref={frameRef} role="img" aria-label={label} className="absolute inset-0 touch-none">
-        {palette && size.width > 0 && graphData.nodes.length > 0 && (
+        {ready && nodeCount > 0 && (
           <ForceGraph
-            graphRef={graphRef}
+            graphRef={(instance) => {
+              graphRef.current = instance
+              if (instance) tuneForces()
+            }}
             width={size.width}
             height={size.height}
             graphData={graphData}
@@ -231,24 +289,24 @@ export function TagGraphView({ cards, onOpen, className }: Props) {
             nodePointerAreaPaint={paintHitArea}
             linkColor={linkColor}
             linkWidth={(link) => linkWidth(link.shared)}
-            minZoom={0.2}
+            minZoom={0.1}
             maxZoom={8}
-            warmupTicks={40}
+            warmupTicks={linkCount > 3000 ? 20 : 40}
             cooldownTicks={120}
             d3AlphaDecay={0.06}
-            d3VelocityDecay={0.35}
+            d3VelocityDecay={0.4}
             enableNodeDrag
             enableZoomInteraction
             enablePanInteraction
             onNodeHover={(node) => setHoverId(node ? node.id : null)}
-            onNodeClick={(node) => onOpen(node.id)}
+            onNodeClick={(node) => openCard(node.id)}
             onNodeDrag={(node) => remember(node, true)}
             onNodeDragEnd={(node) => remember(node, true)}
             onEngineStop={() => {
-              for (const node of graphData.nodes as FlatNode[]) remember(node, node.fx !== undefined)
+              for (const node of graphData.nodes) remember(node, node.fx !== undefined)
               if (!fittedRef.current) {
                 fittedRef.current = true
-                graphRef.current?.zoomToFit(300, 48)
+                fit(300)
               }
             }}
           />
@@ -292,21 +350,41 @@ export function TagGraphView({ cards, onOpen, className }: Props) {
         </div>
       )}
 
-      {graphData.nodes.length === 0 && (
-        <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-ink-soft">
-          {selected.size > 0 ? t("graph.noMatch") : t("graph.empty")}
-        </p>
-      )}
-      {graphData.nodes.length > 0 && !palette && (
+      {cards === null && !error && (
         <p role="status" className="absolute inset-0 flex items-center justify-center text-sm text-ink-soft">
           {t("graph.loading")}
         </p>
+      )}
+      {cards === null && error && (
+        <p role="alert" className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-ink-soft">
+          {t("graph.error")}
+        </p>
+      )}
+      {cards !== null && nodeCount === 0 && (
+        <p role="status" className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-ink-soft">
+          {selected.size > 0 ? t("graph.noMatch") : t("graph.empty")}
+        </p>
+      )}
+
+      {openCardData && (
+        <CardEditor
+          key={openCardData.id}
+          card={openCardData}
+          draft={drafts[openCardData.id] ?? draftOf(openCardData)}
+          dirty={openCardData.id in drafts && !sameDraft(drafts[openCardData.id]!, draftOf(openCardData))}
+          onChange={(patch) => editDraft(openCardData.id, patch)}
+          onClose={closeCard}
+          onSave={() => {
+            if (saveDraft(openCardData.id)) closeCard()
+          }}
+          onRevert={() => revertDraft(openCardData.id)}
+        />
       )}
     </div>
   )
 }
 
-function makeData(cards: GraphCard[], selected: ReadonlySet<string>) {
+function makeData(cards: Parameters<typeof buildTagGraph>[0], selected: ReadonlySet<string>) {
   const graph = buildTagGraph(cards, selected)
   const neighbours = new Map<string, Set<string>>()
   for (const link of graph.links) {
@@ -315,16 +393,11 @@ function makeData(cards: GraphCard[], selected: ReadonlySet<string>) {
     neighbours.get(link.source)!.add(link.target)
     neighbours.get(link.target)!.add(link.source)
   }
-  const nodes: FlatNode[] = graph.nodes.map((node) => {
+  const nodes: FlatNode[] = graph.nodes.map((node, index) => {
     const spot = placed.get(node.id)
-    if (!spot) return { ...node }
+    if (!spot) return { ...node, ...initialSpot(index) }
     return spot.pinned ? { ...node, x: spot.x, y: spot.y, fx: spot.x, fy: spot.y } : { ...node, x: spot.x, y: spot.y }
   })
   const links: FlatLink[] = graph.links.map((link) => ({ ...link }))
   return { data: { nodes, links }, neighbours, linkCount: graph.links.length }
-}
-
-/** The canvas takes any CSS color, so a theme color is mixed with transparency instead of parsed. */
-function withAlpha(color: string, alpha: number): string {
-  return `color-mix(in srgb, ${color} ${Math.round(alpha * 100)}%, transparent)`
 }

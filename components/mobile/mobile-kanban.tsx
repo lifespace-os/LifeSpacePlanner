@@ -7,10 +7,6 @@ import { useLanguage } from "@/components/language-provider"
 import { useMission } from "@/components/mission-provider"
 import { CardEditor } from "@/components/kanban/card-editor"
 import { useKanban } from "@/components/kanban/kanban-provider"
-import { AddCardFab, useAddButtonHidden, type AddResult } from "@/components/kanban/add-card-fab"
-import { GraphViewToggle, useBoardView } from "@/components/kanban/graph-view-toggle"
-import { TagGraphView } from "@/components/kanban/tag-graph-view"
-import { planQuickAdd } from "@/lib/quick-add"
 import { MoveTo } from "@/components/mobile/move-to"
 import { useCardDrag, type DropResult } from "@/components/mobile/use-card-drag"
 import { draftOf, formatDue, sameDraft, type KanbanBoardId, type KanbanCard } from "@/lib/kanban-data"
@@ -41,28 +37,6 @@ export function MobileKanban() {
     for (const card of boardCards) result[card.columnId] = (result[card.columnId] ?? 0) + 1
     return result
   }, [boardCards])
-
-  const [addHidden, setAddHidden] = useAddButtonHidden()
-  const backlogColumn = columns.find((column) => column.id === "backlog")
-  const fabShown = boardId === "day"
-  const [view, setView] = useBoardView()
-  const graphCards = useMemo(() => cards.filter((card) => !card.inResults), [cards])
-
-  const addToBacklog = backlogColumn
-    ? (title: string): AddResult => {
-        const plan = planQuickAdd(cards, columnsByBoard, boardId, backlogColumn.id, title, todayIso(), newId("t"))
-        if (plan.kind === "full") {
-          const message = t("kanban.full", { column: columnLabel(t, backlogColumn), limit: plan.limit })
-          setStatus(message)
-          return { ok: false, message }
-        }
-        if (plan.kind === "none") return { ok: false, message: "" }
-        setCards(plan.cards)
-        const message = t("kanban.quickAdded", { title: plan.card.title, column: columnLabel(t, backlogColumn) })
-        setStatus(message)
-        return { ok: true, message }
-      }
-    : null
 
   const dropCard = (cardId: string, target: string): DropResult => {
     const card = cards.find((item) => item.id === cardId)
@@ -206,14 +180,11 @@ export function MobileKanban() {
         </div>
       </header>
 
-      {view === "graph" ? (
-        <TagGraphView cards={graphCards} onOpen={openCard} />
-      ) : (
       <section
         aria-label={columnLabel(t, active)}
         data-drop-column={active.id}
         className={clsx(
-          "min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-4 pt-4 pb-24 transition-colors duration-150 motion-reduce:transition-none",
+          "min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-4 py-4 transition-colors duration-150 motion-reduce:transition-none",
           overColumn === active.id && "bg-accent-soft/60 ring-2 ring-inset ring-accent",
         )}
         onTouchStart={(event) => {
@@ -275,10 +246,6 @@ export function MobileKanban() {
           </ul>
         )}
       </section>
-      )}
-
-      <GraphViewToggle view={view} onChange={setView} />
-      {fabShown && <AddCardFab hidden={addHidden} onHiddenChange={setAddHidden} onAddToBacklog={addToBacklog} />}
 
       {openCardData && (
         <CardEditor

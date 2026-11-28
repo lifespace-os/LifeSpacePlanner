@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 import {
   buildTagGraph,
+  cardsFromWorkspace,
   countTags,
+  initialSpot,
   linkWidth,
   nodeRadius,
   overlayServerTags,
@@ -78,6 +80,58 @@ describe("overlayServerTags", () => {
 
   it("falls back to the local cards while the API has not answered", () => {
     expect(overlayServerTags(cards, undefined)).toBe(cards)
+  })
+})
+
+describe("cardsFromWorkspace", () => {
+  it("reads id, title and the current normalized hashtags from GET /api/workspace", () => {
+    const response = {
+      doc: {
+        kanban: {
+          cards: [
+            { id: "a", title: "Run", hashtags: ["health", "morning"], note: "ignored" },
+            { id: "b", title: "Loose" },
+            { id: "", title: "No id" },
+            null,
+            { id: "c", title: "Mixed", hashtags: ["x", 3, null] },
+          ],
+        },
+      },
+    }
+    expect(cardsFromWorkspace(response)).toEqual([
+      { id: "a", title: "Run", hashtags: ["health", "morning"] },
+      { id: "b", title: "Loose", hashtags: [] },
+      { id: "c", title: "Mixed", hashtags: ["x"] },
+    ])
+  })
+
+  it("returns no cards for an empty or malformed answer", () => {
+    expect(cardsFromWorkspace(null)).toEqual([])
+    expect(cardsFromWorkspace({ doc: null })).toEqual([])
+    expect(cardsFromWorkspace({ doc: { kanban: {} } })).toEqual([])
+  })
+
+  it("builds one connected cluster at the real size without slowing down", () => {
+    const tags = Array.from({ length: 30 }, (_, index) => `tag${index}`)
+    const many = Array.from({ length: 165 }, (_, index) => ({
+      id: `c${index}`,
+      title: `Card ${index}`,
+      hashtags: [tags[index % 30]!, tags[(index * 7 + 3) % 30]!],
+    }))
+    const started = performance.now()
+    const graph = buildTagGraph(cardsFromWorkspace({ doc: { kanban: { cards: many } } }))
+    expect(performance.now() - started).toBeLessThan(500)
+    expect(graph.nodes).toHaveLength(165)
+    expect(graph.links.length).toBeGreaterThan(165)
+    expect(graph.nodes.filter((node) => node.degree === 0)).toHaveLength(0)
+  })
+})
+
+describe("initialSpot", () => {
+  it("gives every node a distinct finite start position", () => {
+    const spots = Array.from({ length: 300 }, (_, index) => initialSpot(index))
+    expect(spots.every((spot) => Number.isFinite(spot.x) && Number.isFinite(spot.y))).toBe(true)
+    expect(new Set(spots.map((spot) => `${spot.x.toFixed(3)},${spot.y.toFixed(3)}`)).size).toBe(300)
   })
 })
 

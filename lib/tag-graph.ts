@@ -66,6 +66,35 @@ export function overlayServerTags(local: GraphCard[], server: GraphCard[] | null
   })
 }
 
+/**
+ * The cards of a GET /api/workspace answer, with the hashtags the server holds right now. Only the fields the
+ * graph needs are kept, and anything that is not a card with an id is skipped.
+ */
+export function cardsFromWorkspace(response: unknown): GraphCard[] {
+  const doc = (response as { doc?: { kanban?: { cards?: unknown } } | null } | null)?.doc
+  const raw = doc?.kanban?.cards
+  if (!Array.isArray(raw)) return []
+  const cards: GraphCard[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue
+    const { id, title, hashtags } = item as { id?: unknown; title?: unknown; hashtags?: unknown }
+    if (typeof id !== "string" || !id) continue
+    cards.push({
+      id,
+      title: typeof title === "string" ? title : "",
+      hashtags: Array.isArray(hashtags) ? hashtags.filter((tag): tag is string => typeof tag === "string") : [],
+    })
+  }
+  return cards
+}
+
+/** A first spot for a node, on a spiral around the origin, so every node is drawn on the very first frame. */
+export function initialSpot(index: number): { x: number; y: number } {
+  const radius = 14 * Math.sqrt(index + 0.5)
+  const angle = index * 2.399963229728653
+  return { x: radius * Math.cos(angle), y: radius * Math.sin(angle) }
+}
+
 /** Every tag in use with its count and color, most used first. */
 export function countTags(cards: GraphCard[]): TagCount[] {
   const counts = new Map<string, { tag: string; count: number }>()

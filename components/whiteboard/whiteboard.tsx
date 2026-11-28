@@ -113,6 +113,8 @@ import { CardDock } from "./card-dock"
 import { TrashPanel } from "@/components/trash/trash-panel"
 import { ZoomControls } from "./zoom-controls"
 import { CanvasMenu, CardMenu, type MenuState } from "./context-menu"
+import { GraphViewToggle, useWhiteboardView } from "./graph-view-toggle"
+import { TagGraphView } from "./tag-graph-view"
 
 const ZOOM_STEP = 1.25
 const NO_IDS: string[] = []
@@ -231,6 +233,7 @@ export function Whiteboard() {
     [],
   )
   const t = useT()
+  const [boardView, setBoardView] = useWhiteboardView()
   const [imageNotice, setImageNotice] = useState<string | null>(null)
   const imageNoticeTimer = useRef<number | undefined>(undefined)
   const imageDropCard = useRef<HTMLElement | null>(null)
@@ -1334,6 +1337,7 @@ export function Whiteboard() {
         focusMode ? "fixed inset-0 z-50 h-dvh" : "h-[calc(100dvh-3.5rem)]",
       )}
     >
+      <div inert={boardView === "graph"} className={clsx("absolute inset-0", boardView === "graph" && "invisible")}>
       {imageNotice ? (
         <p
           role="status"
@@ -1881,7 +1885,7 @@ export function Whiteboard() {
           </div>
         )}
         {boardLinksOn ? (
-          <div className="pointer-events-none flex max-w-72 flex-col items-end gap-2">
+          <div className="pointer-events-none flex max-w-72 flex-col items-end gap-2 pb-16">
             {linkNotice ? (
               <div
                 role="status"
@@ -1992,6 +1996,14 @@ export function Whiteboard() {
           onClose={() => setSuggestTargets(null)}
         />
       ) : null}
+      </div>
+
+      {boardView === "graph" ? (
+        <div className="absolute inset-0 z-10">
+          <TagGraphView />
+        </div>
+      ) : null}
+      <GraphViewToggle view={boardView} onChange={setBoardView} />
     </main>
   )
 }

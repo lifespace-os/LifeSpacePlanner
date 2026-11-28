@@ -25,10 +25,6 @@ import { useMission } from "@/components/mission-provider"
 import { useTrash } from "@/components/trash-provider"
 import { belowIds, ringCardsOf } from "@/lib/ring-focus"
 import { filterGoalIds, highlightColor, passesFilter, ringHashtags } from "@/lib/kanban-filter"
-import { planQuickAdd } from "@/lib/quick-add"
-import { AddCardFab, useAddButtonHidden, type AddResult } from "./add-card-fab"
-import { GraphViewToggle, useBoardView } from "./graph-view-toggle"
-import { TagGraphView } from "./tag-graph-view"
 import { ArchivedList } from "./archived-list"
 import { CardEditor } from "./card-editor"
 import { ColumnEditor } from "./column-editor"
@@ -244,31 +240,6 @@ export function KanbanScreen() {
     setStatus(t("kanban.returnedToDone", { title: card.title }))
   }
 
-  const [addHidden, setAddHidden] = useAddButtonHidden()
-  const backlogColumn = columns.find((column) => column.id === "backlog")
-
-  /** The "+" menu: a day task in the Backlog column. It honors the column's saved limit like a drop does. */
-  const addToBacklog = backlogColumn
-    ? (title: string): AddResult => {
-        const plan = planQuickAdd(cards, columnsByBoard, boardId, backlogColumn.id, title, todayIso(), newId("t"))
-        if (plan.kind === "full") {
-          const message = t("kanban.full", { column: columnLabel(t, backlogColumn), limit: plan.limit })
-          setStatus(message)
-          return { ok: false, message }
-        }
-        if (plan.kind === "none") return { ok: false, message: "" }
-        setCards(plan.cards)
-        const message = t("kanban.quickAdded", { title: plan.card.title, column: columnLabel(t, backlogColumn) })
-        setStatus(message)
-        return { ok: true, message }
-      }
-    : null
-  const fabShown = boardId === "day" && boardShown
-
-  const [view, setView] = useBoardView()
-  const graphShown = boardShown && view === "graph"
-  const graphCards = useMemo(() => cards.filter((card) => !card.inResults), [cards])
-
   const updateColumns = (update: (list: KanbanColumn[]) => KanbanColumn[]) =>
     setColumnsByBoard((previous) => ({ ...previous, [boardId]: update(previous[boardId]) }))
 
@@ -435,16 +406,11 @@ export function KanbanScreen() {
           onReturn={returnToDone}
         />
       ) : (
-      graphShown ? (
-        <div id="kanban-panel" role="tabpanel" aria-labelledby={`tab-${boardId}`} className="flex min-h-0 flex-1 flex-col">
-          <TagGraphView cards={graphCards} onOpen={openCard} />
-        </div>
-      ) : (
       <div
         id="kanban-panel"
         role="tabpanel"
         aria-labelledby={`tab-${boardId}`}
-        className="min-h-0 flex-1 overflow-x-auto px-6 pb-24"
+        className="min-h-0 flex-1 overflow-x-auto px-6 pb-6"
       >
         <div className="flex h-full min-w-max gap-3">
           {columns.map((column) => (
@@ -485,11 +451,7 @@ export function KanbanScreen() {
           ))}
         </div>
       </div>
-      )
       )}
-
-      {boardShown && <GraphViewToggle view={view} onChange={setView} />}
-      {fabShown && <AddCardFab hidden={addHidden} onHiddenChange={setAddHidden} onAddToBacklog={addToBacklog} />}
 
       {openCardData && (
         <CardEditor
