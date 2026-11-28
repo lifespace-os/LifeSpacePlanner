@@ -5,7 +5,6 @@ import { ExportDialog } from "@/components/dashboard/export-dialog"
 import { FlowDiagram } from "@/components/dashboard/flow-diagram"
 import { GoalList } from "@/components/dashboard/goal-list"
 import { LabelsTile } from "@/components/dashboard/labels-tile"
-import { MapTile } from "@/components/dashboard/map-tile"
 import { MissionTile } from "@/components/dashboard/mission-tile"
 import { WeeklyReview } from "@/components/dashboard/weekly-review"
 import { WheelsTile } from "@/components/dashboard/wheels-tile"
@@ -82,10 +81,6 @@ export function DashboardScreen() {
       <header className="flex items-center justify-between gap-4">
         <h1 className="font-serif text-3xl font-medium tracking-tight">{t("dashboard.title")}</h1>
         <ExportDialog
-          notes={notes}
-          rings={rings}
-          spots={doc.board.graphSpots}
-          boxes={doc.board.graphBoxes}
           counts={counts}
           flow={flow}
           mission={mission}
@@ -129,14 +124,6 @@ export function DashboardScreen() {
         </h2>
         <p className="text-sm text-ink-soft text-pretty">{t("dashboard.mission.note")}</p>
         <MissionTile counts={mission} />
-      </section>
-
-      <section aria-labelledby="map-heading" className="flex flex-col gap-3">
-        <h2 id="map-heading" className="font-serif text-xl font-medium">
-          {t("dashboard.map.title")}
-        </h2>
-        <p className="text-sm text-ink-soft text-pretty">{t("dashboard.map.note")}</p>
-        <MapTile notes={notes} rings={rings} spots={doc.board.graphSpots} boxes={doc.board.graphBoxes} />
       </section>
 
       <section aria-labelledby="wheels-heading" className="flex flex-col gap-3">

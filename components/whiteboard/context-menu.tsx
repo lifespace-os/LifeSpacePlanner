@@ -106,10 +106,8 @@ export function CardMenu({
   onColor,
   onAddHashtag,
   onRemoveHashtag,
-  goalAbove,
   tagColors,
   fields,
-  showEditWords,
   image,
   wand,
   onEdit,
@@ -126,8 +124,6 @@ export function CardMenu({
   onColor: (color: CardColorId) => void
   onAddHashtag: (tag: string) => void
   onRemoveHashtag: (tag: string) => void
-  /** Present only for a card that has a goal level. An empty value means no link. */
-  goalAbove?: { values: string[]; options: { id: string; label: string }[]; onChange: (values: string[]) => void }
   /** The words and the level of the card, edited in the window. An empty level means no level. */
   fields: {
     text: string
@@ -136,9 +132,6 @@ export function CardMenu({
     levels: { tag: string; name: string }[]
     onLevel: (tag: string) => void
   }
-  /** Off on the Map, where the card is hidden and cannot be edited in place. */
-  showEditWords: boolean
-  /** Absent on the Map and the Graph, where the card is not drawn and a picture would not show. */
   image?: { onFile: (file: File) => void; onRemove: () => void }
   /** Suggest hashtags for this card. Available is false when the server has no AI configured. */
   wand?: { available: boolean; onOpen: () => void }
@@ -238,34 +231,6 @@ export function CardMenu({
             ))}
           </select>
         </div>
-
-        {goalAbove ? (
-          <fieldset className="mt-4">
-            <legend className="text-[10px] font-medium uppercase tracking-[0.16em] text-ink-soft">Goals above</legend>
-            <div className="mt-2 flex max-h-40 flex-col overflow-y-auto">
-              {goalAbove.options.map((option) => (
-                <label
-                  key={option.id}
-                  className="flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-sm text-ink transition-colors hover:bg-desk has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent"
-                >
-                  <input
-                    type="checkbox"
-                    checked={goalAbove.values.includes(option.id)}
-                    onChange={() =>
-                      goalAbove.onChange(
-                        goalAbove.values.includes(option.id)
-                          ? goalAbove.values.filter((v) => v !== option.id)
-                          : [...goalAbove.values, option.id],
-                      )
-                    }
-                    className="mt-0.5 size-4 shrink-0 accent-accent"
-                  />
-                  <span className="min-w-0 break-words">{option.label}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        ) : null}
 
         <form onSubmit={submitTag} className="mt-4">
           <label
@@ -385,12 +350,10 @@ export function CardMenu({
             )}
           </button>
         ) : null}
-        {showEditWords ? (
-          <button type="button" onClick={onEdit} className={itemClass}>
-            <PencilLine className="size-4 text-ink-soft" aria-hidden="true" />
-            Edit words
-          </button>
-        ) : null}
+        <button type="button" onClick={onEdit} className={itemClass}>
+          <PencilLine className="size-4 text-ink-soft" aria-hidden="true" />
+          Edit words
+        </button>
         <button type="button" onClick={onDelete} className={clsx(itemClass, "text-release hover:bg-release/10")}>
           <Trash2 className="size-4" aria-hidden="true" />
           Remove card

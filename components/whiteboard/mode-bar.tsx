@@ -36,9 +36,6 @@ const GOAL_HINTS: Record<GoalView, string> = {
   project:
     "Drop a card in the window to make it a project goal. A new level replaces the previous one. Cards stay where they are.",
   tasks: "Drop a card in the window to make it a task. A new level replaces the previous one. Cards stay where they are.",
-  map: "The rings and how many cards sit on each. A card does not need a parent.",
-  graph:
-    "Each Map ring is a cluster. A card with that ring's hashtag sits inside it; a card with none sits alone. Drag a vertex, or right-click empty canvas to add a card.",
 }
 
 export function ModeBar({
@@ -84,7 +81,7 @@ export function ModeBar({
       name={t(mode.name)}
       tone={isMission ? "mission" : "plain"}
       action={
-        mode.id === "goals" && goalView !== "map" && goalView !== "graph" ? (
+        mode.id === "goals" ? (
           <button
             type="button"
             onClick={onMissionButton}

@@ -16,7 +16,6 @@ import {
   type LabelSetOption,
   type Note,
 } from "@/lib/board-data"
-import { TaskChain } from "./task-chain"
 
 /**
  * What the window saves. Every part is optional: the details button sends only `details`, the labels
@@ -115,14 +114,10 @@ function SetPicker({
 
 export function TaskPanel({
   note,
-  notes,
-  missionText,
   labelLists,
   onSave,
 }: {
   note: Note | null
-  notes: Note[]
-  missionText: string
   labelLists: LabelSetLists
   onSave: (id: string, plan: CardPlan) => void
 }) {
@@ -132,7 +127,7 @@ export function TaskPanel({
       className="pointer-events-auto flex max-h-full w-80 shrink-0 flex-col overflow-y-auto rounded-2xl border border-line bg-card p-5 shadow-[0_12px_32px_-14px_rgba(35,39,43,0.45)]"
     >
       {note ? (
-        <TaskForm key={note.id} note={note} notes={notes} missionText={missionText} labelLists={labelLists} onSave={onSave} />
+        <TaskForm key={note.id} note={note} labelLists={labelLists} onSave={onSave} />
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center text-ink-soft">
           <MousePointerClick className="size-6" aria-hidden="true" />
@@ -145,14 +140,10 @@ export function TaskPanel({
 
 function TaskForm({
   note,
-  notes,
-  missionText,
   labelLists,
   onSave,
 }: {
   note: Note
-  notes: Note[]
-  missionText: string
   labelLists: LabelSetLists
   onSave: (id: string, plan: CardPlan) => void
 }) {
@@ -236,8 +227,6 @@ function TaskForm({
           {note.text.trim() || <span className="text-ink-soft italic">Blank card</span>}
         </p>
       </div>
-
-      <TaskChain note={note} notes={notes} missionText={missionText} />
 
       {atTasks ? null : (
         <p className="rounded-xl bg-accent-soft px-3 py-2.5 text-sm text-ink text-pretty">

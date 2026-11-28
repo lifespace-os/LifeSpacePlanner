@@ -14,8 +14,6 @@ export type TodoRow = {
   task: CalendarTask
   /** The text of every goal card the task hangs under, whichever copy holds the link. */
   goals: string[]
-  /** The task joins the mission without a goal card between. */
-  viaMission: boolean
 }
 
 const LABEL_ORDER = new Map(
@@ -32,15 +30,13 @@ export function todoRows(tasks: CalendarTask[], cards: KanbanCard[], notes: Note
   return tasks.map((task) => {
     const copies = task.ids.map((id) => byId.get(id)).filter((card): card is KanbanCard => Boolean(card))
     const goals = [...new Set(copies.flatMap((card) => card.goalIds).map((id) => textOf.get(id)).filter(Boolean))] as string[]
-    const viaMission = copies.some((card) => card.missionLink || card.secondLine)
-    return { task, goals, viaMission }
+    return { task, goals }
   })
 }
 
 /** The words the Goal column shows. */
 export function goalSummary(row: TodoRow) {
-  if (row.goals.length > 0) return row.goals.join(", ")
-  return row.viaMission ? "The mission" : ""
+  return row.goals.join(", ")
 }
 
 /** Empty values come last whichever way the rows are sorted. */

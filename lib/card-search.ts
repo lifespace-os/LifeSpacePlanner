@@ -32,9 +32,6 @@ export type Hit = {
 export type Msg = { key: MessageKey; vars?: MessageVars }
 
 export type Detail = Hit & {
-  /** The card is joined to the mission, by a free line or by its goal line. */
-  mission: boolean
-  linked: Hit[]
   webLinks: WebLink[]
 }
 
@@ -103,33 +100,15 @@ function hitOf(ref: CardRef, notes: Note[], cards: KanbanCard[], columns: Column
   return card ? taskHit(card, columns) : null
 }
 
-function hitOfId(id: string, notes: Note[], cards: KanbanCard[], columns: ColumnsByBoard): Hit | null {
-  return hitOf({ kind: "note", id }, notes, cards, columns) ?? hitOf({ kind: "task", id }, notes, cards, columns)
-}
-
-function freeIdsOf(ref: CardRef, notes: Note[], cards: KanbanCard[]): string[] {
-  if (ref.kind === "note") return notes.find((item) => item.id === ref.id)?.freeIds ?? []
-  return cards.find((item) => item.id === ref.id)?.freeIds ?? []
-}
-
-/** The chosen card with its hashtags and every card joined to it by a free line, in either direction. */
+/** The chosen card with its hashtags and Web links. */
 export function describeCard(ref: CardRef, notes: Note[], cards: KanbanCard[], columns: ColumnsByBoard): Detail | null {
   const hit = hitOf(ref, notes, cards, columns)
   if (!hit) return null
-  const incoming = [
-    ...notes.filter((item) => item.id !== ref.id && (item.freeIds ?? []).includes(ref.id)).map((item) => item.id),
-    ...cards.filter((item) => item.id !== ref.id && (item.freeIds ?? []).includes(ref.id)).map((item) => item.id),
-  ]
-  const ids = [...new Set([...freeIdsOf(ref, notes, cards), ...incoming])].filter((id) => id !== "mission" && id !== ref.id)
-  const linked = ids.flatMap((id) => {
-    const found = hitOfId(id, notes, cards, columns)
-    return found ? [found] : []
-  })
   const webLinks =
     ref.kind === "note"
       ? (notes.find((item) => item.id === ref.id)?.webLinks ?? [])
       : (cards.find((item) => item.id === ref.id)?.webLinks ?? [])
-  return { ...hit, mission: isOnMission(ref, notes, cards), linked, webLinks }
+  return { ...hit, webLinks }
 }
 
 /** Replaces the Web links of one card. A Web link is not a hashtag, so tags, rings and counts stay as they were. */
@@ -149,15 +128,6 @@ export function setWebLinks(notes: Note[], cards: KanbanCard[], ref: CardRef, li
     (card) => (links.length > 0 ? { ...card, webLinks: links } : strip(card)),
   )
   return { ok: true, ...next, ref, message: { key: "webLinks.saved" } }
-}
-
-function isOnMission(ref: CardRef, notes: Note[], cards: KanbanCard[]) {
-  if (ref.kind === "note") {
-    const note = notes.find((item) => item.id === ref.id)
-    return Boolean(note && ((note.freeIds ?? []).includes("mission") || (note.parentIds ?? []).includes("mission")))
-  }
-  const card = cards.find((item) => item.id === ref.id)
-  return Boolean(card && (card.missionLink || card.secondLine))
 }
 
 function changeCard(
@@ -202,34 +172,6 @@ export function addHashtag(notes: Note[], cards: KanbanCard[], ref: CardRef, raw
 /** Links a card to an Ikigai circle. The circle's hashtag is its membership. */
 export function linkCircle(notes: Note[], cards: KanbanCard[], ref: CardRef, circle: IkigaiCircleId): Change {
   return addTag(notes, cards, ref, circle, { key: "search.msg.linkedCircle", vars: { circleId: circle } })
-}
-
-/** A whiteboard card gets a free line to the mission. A task gets the second line. Neither sets a ring. */
-export function linkMission(notes: Note[], cards: KanbanCard[], ref: CardRef): Change {
-  if (isOnMission(ref, notes, cards)) return { ok: true, notes, cards, ref, message: { key: "search.msg.alreadyMission" } }
-  const next = changeCard(
-    notes,
-    cards,
-    ref,
-    (note) => ({ ...note, freeIds: [...(note.freeIds ?? []), "mission"] }),
-    (card) => ({ ...card, secondLine: true }),
-  )
-  return { ok: true, ...next, ref, message: { key: "search.msg.linkedMission" } }
-}
-
-/** A free line from the chosen card to another card, whiteboard or kanban. */
-export function linkCard(notes: Note[], cards: KanbanCard[], ref: CardRef, target: CardRef): Change {
-  if (ref.kind === target.kind && ref.id === target.id) return { ok: false, message: { key: "search.msg.selfLink" } }
-  const already = freeIdsOf(ref, notes, cards).includes(target.id) || freeIdsOf(target, notes, cards).includes(ref.id)
-  if (already) return { ok: true, notes, cards, ref, message: { key: "search.msg.alreadyLinked" } }
-  const next = changeCard(
-    notes,
-    cards,
-    ref,
-    (note) => ({ ...note, freeIds: [...(note.freeIds ?? []), target.id] }),
-    (card) => ({ ...card, freeIds: [...(card.freeIds ?? []), target.id] }),
-  )
-  return { ok: true, ...next, ref, message: { key: "search.msg.linked" } }
 }
 
 function rewire(ids: string[] | undefined, from: string, to: string) {

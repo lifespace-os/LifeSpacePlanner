@@ -4,12 +4,9 @@ import { useId, useRef, useState } from "react"
 import Link from "next/link"
 import clsx from "clsx"
 import type { SheetFormat, SheetPart } from "@/components/dashboard/export-sheet"
-import { getCardColor, type GoalRing, type Note } from "@/lib/board-data"
 import type { FinishedCounts, Flow } from "@/lib/dashboard"
-import type { GraphBox, GraphSpot } from "@/lib/graph-layout"
 import type { LabelShareGroup } from "@/lib/label-shares"
 import type { LifeGrid } from "@/lib/life-weeks"
-import { graphTile, mapTile } from "@/lib/map-tile"
 import type { MissionCounts } from "@/lib/mission-counts"
 import { todayIso } from "@/lib/repeat"
 import type { WheelsData } from "@/lib/wheels"
@@ -17,10 +14,6 @@ import { useLanguage } from "@/components/language-provider"
 import type { MessageKey } from "@/lib/i18n"
 
 type Props = {
-  notes: Note[]
-  rings: GoalRing[]
-  spots: Record<string, GraphSpot>
-  boxes: Record<string, GraphBox>
   counts: FinishedCounts | null
   flow: Flow
   mission: MissionCounts
@@ -33,7 +26,6 @@ const PARTS: { id: SheetPart; name: MessageKey; hint?: MessageKey }[] = [
   { id: "counts", name: "dashboard.export.part.counts" },
   { id: "flow", name: "dashboard.flow.title" },
   { id: "mission", name: "dashboard.mission.title" },
-  { id: "map", name: "dashboard.map.title", hint: "dashboard.export.part.mapHint" },
   { id: "wheels", name: "dashboard.wheels.title" },
   { id: "labels", name: "dashboard.labels.title" },
   { id: "life", name: "dashboard.life.title", hint: "dashboard.export.part.lifeHint" },
@@ -42,11 +34,11 @@ const PARTS: { id: SheetPart; name: MessageKey; hint?: MessageKey }[] = [
 const button =
   "rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
 
-export function ExportDialog({ notes, rings, spots, boxes, counts, flow, mission, wheels, labels, life }: Props) {
+export function ExportDialog({ counts, flow, mission, wheels, labels, life }: Props) {
   const { t, lang } = useLanguage()
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
-  const [picked, setPicked] = useState<Set<SheetPart>>(new Set(["counts", "flow", "mission", "map", "wheels", "labels"]))
+  const [picked, setPicked] = useState<Set<SheetPart>>(new Set(["counts", "flow", "mission", "wheels", "labels"]))
   const [format, setFormat] = useState<SheetFormat>("image")
   const [tagNames, setTagNames] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -74,10 +66,6 @@ export function ExportDialog({ notes, rings, spots, boxes, counts, flow, mission
           counts,
           flow,
           mission,
-          map: mapTile(notes, rings),
-          graph: graphTile(notes, rings, spots, boxes),
-          dotFills: new Map(notes.map((note) => [note.id, getCardColor(note.color).fill])),
-          rings,
           wheels,
           labels,
           life,

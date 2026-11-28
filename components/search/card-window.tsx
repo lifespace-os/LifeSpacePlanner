@@ -26,14 +26,11 @@ type Props = {
   onQuery: (query: string) => void
   hits: Hit[]
   chosen: Detail | null
-  linkHits: (query: string) => Hit[]
   feedback: Feedback | null
   onPick: (ref: CardRef) => void
   onConvert: () => void
   onAddTag: (raw: string) => boolean
-  onLinkMission: () => void
   onLinkCircle: (circle: IkigaiCircleId) => void
-  onLinkCard: (ref: CardRef) => void
   onWebLinks: (links: WebLink[]) => void
 }
 
@@ -65,22 +62,17 @@ function Chip({ children }: { children: React.ReactNode }) {
 
 function Actions({
   chosen,
-  linkHits,
   onConvert,
   onAddTag,
-  onLinkMission,
   onLinkCircle,
-  onLinkCard,
   onWebLinks,
-}: Pick<Props, "linkHits" | "onConvert" | "onAddTag" | "onLinkMission" | "onLinkCircle" | "onLinkCard" | "onWebLinks"> & {
+}: Pick<Props, "onConvert" | "onAddTag" | "onLinkCircle" | "onWebLinks"> & {
   chosen: Detail
 }) {
   const { t } = useLanguage()
   const [tagDraft, setTagDraft] = useState("")
-  const [linkQuery, setLinkQuery] = useState("")
   const tagId = useId()
   const linkId = useId()
-  const candidates = linkQuery.trim() ? linkHits(linkQuery).filter((hit) => !sameRef(hit.ref, chosen.ref)).slice(0, 6) : []
   const isNote = chosen.ref.kind === "note"
 
   return (
@@ -88,16 +80,10 @@ function Actions({
       <div>
         <p className="text-[11px] font-medium tracking-[0.18em] text-ink-soft uppercase">{placeLabel(t, chosen.place)}</p>
         <p className="mt-1 font-serif text-lg leading-snug text-balance text-ink">{chosen.text || t("search.blankCard")}</p>
-        {chosen.tags.length > 0 || chosen.mission || chosen.linked.length > 0 ? (
-          <ul aria-label={t("search.hashtagsAndLinks")} className="mt-3 flex flex-wrap gap-1.5">
+        {chosen.tags.length > 0 ? (
+          <ul aria-label={t("search.hashtags")} className="mt-3 flex flex-wrap gap-1.5">
             {chosen.tags.map((tag) => (
               <Chip key={tag}>#{tag}</Chip>
-            ))}
-            {chosen.mission ? <Chip>{t("search.mission")}</Chip> : null}
-            {chosen.linked.map((hit) => (
-              <Chip key={`${hit.ref.kind}-${hit.ref.id}`}>
-                <span className="inline-block max-w-40 truncate align-bottom">{hit.text || t("search.blankCard")}</span>
-              </Chip>
             ))}
           </ul>
         ) : null}
@@ -156,45 +142,11 @@ function Actions({
           {t("search.link")}
         </h3>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={onLinkMission} className={BUTTON}>
-            {t("search.mission")}
-          </button>
           {CIRCLES.map((circle) => (
             <button key={circle} type="button" onClick={() => onLinkCircle(circle)} className={BUTTON}>
               {t(CIRCLE_KEYS[circle])}
             </button>
           ))}
-        </div>
-        <div className="flex flex-col gap-1">
-          <input
-            id={linkId}
-            value={linkQuery}
-            onChange={(event) => setLinkQuery(event.target.value)}
-            aria-label={t("search.findOther")}
-            placeholder={t("search.otherPlaceholder")}
-            className={FIELD}
-          />
-          {candidates.length > 0 ? (
-            <ul className="flex flex-col rounded-md border border-line bg-card">
-              {candidates.map((hit) => (
-                <li key={`${hit.ref.kind}-${hit.ref.id}`}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onLinkCard(hit.ref)
-                      setLinkQuery("")
-                    }}
-                    className="flex w-full flex-col gap-0.5 px-3 py-2 text-left transition-colors hover:bg-line/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
-                  >
-                    <span className="text-[11px] tracking-wide text-ink-soft uppercase">{placeLabel(t, hit.place)}</span>
-                    <span className="line-clamp-1 text-sm text-ink">{hit.text || t("search.blankCard")}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : linkQuery.trim() ? (
-            <p className="text-xs text-ink-soft">{t("search.noOther")}</p>
-          ) : null}
         </div>
       </section>
     </div>

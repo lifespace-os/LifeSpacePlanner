@@ -269,26 +269,6 @@ export function CardEditor({ card, draft, dirty, onChange, onClose, onSave, onRe
               </div>
             )}
 
-            <fieldset>
-              <legend className="mb-1.5 text-sm font-medium text-ink">{t("editor.linksLegend")}</legend>
-              <div className="flex flex-col gap-2">
-                <LinkToggle
-                  label={t("editor.missionLink")}
-                  hint={t("editor.missionLinkHint")}
-                  color="var(--color-accent)"
-                  checked={draft.missionLink}
-                  onChange={(checked) => onChange({ missionLink: checked })}
-                />
-                <LinkToggle
-                  label={t("editor.secondLine")}
-                  hint={t("editor.secondLineHint")}
-                  color="var(--color-tie)"
-                  checked={draft.secondLine}
-                  onChange={(checked) => onChange({ secondLine: checked })}
-                />
-              </div>
-            </fieldset>
-
             {issue && (
               <p role="alert" className="text-sm text-accent">
                 {t(issue)}
@@ -662,34 +642,3 @@ function RepeatSection({ repeat, onChange }: { repeat: CardRepeat; onChange: (re
   )
 }
 
-function LinkToggle({
-  label,
-  hint,
-  color,
-  checked,
-  onChange,
-}: {
-  label: string
-  hint: string
-  color: string
-  checked: boolean
-  onChange: (checked: boolean) => void
-}) {
-  return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-md border border-line px-3 py-2.5 hover:bg-line/30 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)]"
-      />
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm text-ink">{label}</span>
-        <span className="block text-xs text-ink-soft">{hint}</span>
-      </span>
-      <svg aria-hidden="true" width="36" height="10" className="mt-1 shrink-0">
-        <line x1="2" y1="5" x2="34" y2="5" stroke={color} strokeWidth="2.5" strokeLinecap="round" opacity={checked ? 1 : 0.35} />
-      </svg>
-    </label>
-  )
-}

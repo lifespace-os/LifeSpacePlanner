@@ -1,7 +1,6 @@
 "use client"
 
-import clsx from "clsx"
-import { Link2, Maximize, Minus, Plus, Wand2 } from "lucide-react"
+import { Maximize, Minus, Plus, Wand2 } from "lucide-react"
 import { useT } from "@/components/language-provider"
 
 const buttonClass =
@@ -15,9 +14,6 @@ export function ZoomControls({
   onZoomOut,
   onReset,
   onFit,
-  linksAvailable = false,
-  allLinks = false,
-  onToggleAllLinks,
   wand,
 }: {
   /** Suggest hashtags for the selected cards, or the cards in view. */
@@ -29,12 +25,8 @@ export function ZoomControls({
   onZoomOut: () => void
   onReset: () => void
   onFit: () => void
-  linksAvailable?: boolean
-  allLinks?: boolean
-  onToggleAllLinks?: () => void
 }) {
   const t = useT()
-  const linksLabel = t("whiteboard.showEveryLine")
 
   return (
     <div
@@ -71,21 +63,6 @@ export function ZoomControls({
           className={buttonClass}
         >
           <Wand2 className="size-4" aria-hidden="true" />
-        </button>
-      ) : null}
-      {linksAvailable && onToggleAllLinks ? (
-        <button
-          type="button"
-          aria-pressed={allLinks}
-          aria-label={linksLabel}
-          title={linksLabel}
-          onClick={onToggleAllLinks}
-          className={clsx(
-            "flex size-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-            allLinks ? "bg-accent text-board" : "text-ink-soft hover:bg-desk hover:text-ink",
-          )}
-        >
-          <Link2 className="size-4" aria-hidden="true" />
         </button>
       ) : null}
     </div>

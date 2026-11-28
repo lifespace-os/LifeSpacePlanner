@@ -17,9 +17,6 @@ import clsx from "clsx"
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, X } from "lucide-react"
 import {
   BUDGET_TAGS,
-  insertRing,
-  stripRingTags,
-  type GoalRing,
   LABEL_SET_IDS,
   labelSetLists,
   writeLabelSet,
@@ -32,12 +29,8 @@ import {
   CARD_WIDTH,
   DEFAULT_GOAL_PLAN,
   GOAL_LEVELS,
-  GOAL_POINT_SIZE,
-  GOAL_RING_SCALE,
   IKIGAI_GAP,
   goalLevelOf,
-  goalLinks,
-  goalMapEdges,
   goalRingOf,
   IKIGAI_SIZE,
   MAX_ZOOM,
@@ -61,11 +54,10 @@ import {
   reconcile,
   retag,
   setGoalLevel,
-  spaceGoalPoints,
+  toGoalView,
   zoneAreas,
   type CardColorId,
   type ClusterView,
-  type GoalNameMode,
   type GoalView,
   type Group,
   type IkigaiCenter,
@@ -94,19 +86,6 @@ import { MissionReadWindow, MissionWindow } from "./mission-window"
 import { IkigaiPanel } from "./ikigai-panel"
 import { MarkersPanel, MarkersWindow } from "./markers-panel"
 import { GoalsPanel } from "./goals-panel"
-import type { GoalMapCommit } from "./goal-map"
-import { GoalMapWindow } from "./goal-map-window"
-import { GraphCanvas } from "./graph-canvas"
-import { GraphSettingsWindow } from "./graph-settings-window"
-import { GraphVertexWindow } from "./graph-vertex-window"
-import {
-  GRAPH_LONE,
-  NO_GRAPH_FILTER,
-  graphVertexShown,
-  type GraphBox,
-  type GraphFilter,
-  type GraphSpot,
-} from "@/lib/graph-layout"
 import { GoalCardPanel, type GoalDraft } from "./goal-card-panel"
 import { IkigaiStepsWindow } from "./ikigai-guide"
 import { CardDock } from "./card-dock"
@@ -121,9 +100,6 @@ const NO_IDS: string[] = []
 const FIT_PADDING = { top: 150, right: 60, bottom: 130, left: 60 }
 const IKIGAI_FIT_PADDING = { top: 270, right: 400, bottom: 130, left: 400 }
 const WHEEL_FIT_PADDING = { top: 200, right: 400, bottom: 130, left: 60 }
-const MAP_FIT_PADDING = { top: 200, right: 400, bottom: 110, left: 40 }
-
-type LinkNoticeKind = "success" | "issue"
 
 function clampZoom(zoom: number) {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom))
@@ -178,7 +154,6 @@ export function Whiteboard() {
   const [missionView, setMissionView] = useState<MissionView>("sentence")
   const [ikigaiActive, setIkigaiActive] = useState<string | null>(null)
   const [ikigaiCenter, setIkigaiCenter] = useState<IkigaiCenter>({ x: 0, y: 0 })
-  const [goalMapCenter, setGoalMapCenter] = useState<IkigaiCenter | null>(null)
   const [wheelCenter, setWheelCenter] = useState<IkigaiCenter | null>(null)
   const [stepsOpen, setStepsOpen] = useState(true)
   const [detailsOpen, setDetailsOpen] = useState(true)
@@ -187,9 +162,9 @@ export function Whiteboard() {
   const [markersPanelOpen, setMarkersPanelOpen] = useState(true)
   const [goalView, setGoalView] = useState<GoalView>("needs")
   const [goalsPanelOpen, setGoalsPanelOpen] = useState(true)
-  const [mapSelected, setMapSelected] = useState<string | null>(null)
-  const [graphSpots, setGraphSpots] = useState<Record<string, GraphSpot>>(doc.board.graphSpots)
-  const [graphBoxes, setGraphBoxes] = useState<Record<string, GraphBox>>(doc.board.graphBoxes)
+  // Saved point positions of the removed old Graph view. Kept only so saving the board writes them back unchanged.
+  const [graphSpots] = useState(doc.board.graphSpots)
+  const [graphBoxes] = useState(doc.board.graphBoxes)
   const board = useMemo<WorkspaceBoard>(
     () => ({
       zones,
@@ -203,51 +178,11 @@ export function Whiteboard() {
     [zones, budgetZones, groups, sectorState.lists, sectorState.setId, graphSpots, graphBoxes],
   )
   useWorkspaceSlice("board", board)
-  const [graphSelected, setGraphSelected] = useState<string | null>(null)
-  const [graphMissionOpen, setGraphMissionOpen] = useState(false)
-  const [allBoardLinks, setAllBoardLinks] = useState(false)
-  const [linkNotice, setLinkNotice] = useState<string | null>(null)
-  const linkNoticeTimer = useRef<number | undefined>(undefined)
-  const dismissLinkNotice = useCallback(() => {
-    if (linkNoticeTimer.current !== undefined) window.clearTimeout(linkNoticeTimer.current)
-    linkNoticeTimer.current = undefined
-    setLinkNotice(null)
-  }, [])
-  const showLinkNotice = useCallback((message: string | null, kind: LinkNoticeKind = "success") => {
-    if (linkNoticeTimer.current !== undefined) window.clearTimeout(linkNoticeTimer.current)
-    linkNoticeTimer.current = undefined
-    if (!message) {
-      setLinkNotice(null)
-      return
-    }
-    setLinkNotice(message)
-    linkNoticeTimer.current = window.setTimeout(() => {
-      linkNoticeTimer.current = undefined
-      setLinkNotice(null)
-    }, kind === "issue" ? 8000 : 5000)
-  }, [])
-  useEffect(
-    () => () => {
-      if (linkNoticeTimer.current !== undefined) window.clearTimeout(linkNoticeTimer.current)
-    },
-    [],
-  )
   const t = useT()
   const [boardView, setBoardView] = useWhiteboardView()
   const [imageNotice, setImageNotice] = useState<string | null>(null)
   const imageNoticeTimer = useRef<number | undefined>(undefined)
   const imageDropCard = useRef<HTMLElement | null>(null)
-  const [graphShowText, setGraphShowText] = useState(true)
-  const [graphSmall, setGraphSmall] = useState(false)
-  const [graphFilter, setGraphFilter] = useState<GraphFilter>(NO_GRAPH_FILTER)
-  const [mapFocus, setMapFocus] = useState<number | null>(null)
-  const [mapScale, setMapScale] = useState(GOAL_RING_SCALE.initial)
-  const ringsRef = useRef(rings)
-  ringsRef.current = rings
-  const [mapAllThreads, setMapAllThreads] = useState(false)
-  const [mapPointSize, setMapPointSize] = useState(GOAL_POINT_SIZE.initial)
-  const [mapNames, setMapNames] = useState<GoalNameMode>("pointer")
-  const [mapWindowOpen, setMapWindowOpen] = useState(true)
   const [goalCard, setGoalCard] = useState<{ id: string; fresh: boolean } | null>(null)
   const [dropHover, setDropHover] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>(NO_IDS)
@@ -266,28 +201,17 @@ export function Whiteboard() {
   const markersOn = mode === "mission" && missionView === "markers"
   const goalsOn = mode === "goals"
   const goalsDropOn = goalsOn
-  const mapOn = goalsOn && goalView === "map"
-  const graphOn = goalsOn && goalView === "graph"
   const goalFormOn = goalsOn && (goalView === "life" || goalView === "project")
-  const boardLinksOn =
-    mode === "unload" ||
-    mode === "task" ||
-    mode === "mission" ||
-    (goalsOn && (goalView === "needs" || goalView === "life" || goalView === "project" || goalView === "tasks"))
   const notesRef = useRef(notes)
   notesRef.current = notes
+  const ringsRef = useRef(rings)
+  ringsRef.current = rings
   const ikigaiOnRef = useRef(ikigaiOn)
   const ikigaiActiveRef = useRef(ikigaiActive)
   const selectionRef = useRef(selectedIds)
   ikigaiOnRef.current = ikigaiOn
   ikigaiActiveRef.current = ikigaiActive
   selectionRef.current = selectedIds
-  const goalMapCenterRef = useRef(goalMapCenter)
-  const mapScaleRef = useRef(mapScale)
-  const mapFocusRef = useRef(mapFocus)
-  goalMapCenterRef.current = goalMapCenter
-  mapScaleRef.current = mapScale
-  mapFocusRef.current = mapFocus
 
   const updateView = useCallback((change: (prev: View) => View) => {
     const next = change(viewRef.current)
@@ -367,26 +291,6 @@ export function Whiteboard() {
     }))
   }, [updateView])
 
-  /** Fits the Map, or one ring of it, into the free space between the header, the list, and the dock. */
-  const fitMap = useCallback(
-    (ring: number | null) => {
-      const viewport = viewportRef.current
-      const center = goalMapCenterRef.current
-      if (!viewport || !center) return
-      const edges = goalMapEdges(mapScaleRef.current, ringsRef.current)
-      const radius = ring === null ? edges[edges.length - 1] : edges[ring + 1]
-      const availW = Math.max(200, viewport.clientWidth - MAP_FIT_PADDING.left - MAP_FIT_PADDING.right)
-      const availH = Math.max(200, viewport.clientHeight - MAP_FIT_PADDING.top - MAP_FIT_PADDING.bottom)
-      const zoom = clampZoom(Math.min(availW, availH) / (radius * 2))
-      updateView(() => ({
-        zoom,
-        x: MAP_FIT_PADDING.left + availW / 2 - center.x * zoom,
-        y: MAP_FIT_PADDING.top + availH / 2 - center.y * zoom,
-      }))
-    },
-    [updateView],
-  )
-
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(fitAll)
     return () => cancelAnimationFrame(frame)
@@ -420,33 +324,6 @@ export function Whiteboard() {
   )
 
   useLayoutEffect(() => {
-    if (!mapOn || goalMapCenter) return
-    const viewport = viewportRef.current
-    if (!viewport) return
-    let right = -Infinity
-    let top = Infinity
-    let bottom = -Infinity
-    viewport.querySelectorAll<HTMLElement>("[data-note-card]").forEach((card) => {
-      right = Math.max(right, card.offsetLeft + card.offsetWidth)
-      top = Math.min(top, card.offsetTop)
-      bottom = Math.max(bottom, card.offsetTop + card.offsetHeight)
-    })
-    if (ikigaiPlaced.current) {
-      right = Math.max(right, ikigaiCenter.x + IKIGAI_SIZE / 2)
-      top = Math.min(top, ikigaiCenter.y - IKIGAI_SIZE / 2)
-      bottom = Math.max(bottom, ikigaiCenter.y + IKIGAI_SIZE / 2)
-    }
-    if (right === -Infinity) {
-      const rect = viewport.getBoundingClientRect()
-      const open = screenToWorld(rect.left + rect.width / 2, rect.top + rect.height / 2)
-      setGoalMapCenter({ x: Math.round(open.x), y: Math.round(open.y) })
-      return
-    }
-    const edges = goalMapEdges(mapScaleRef.current, ringsRef.current)
-    setGoalMapCenter({ x: Math.round(right + IKIGAI_GAP + edges[edges.length - 1]), y: Math.round((top + bottom) / 2) })
-  }, [mapOn, goalMapCenter, ikigaiCenter, screenToWorld])
-
-  useLayoutEffect(() => {
     if (mode !== "labels" || labelView === "budget" || wheelCenter) return
     const viewport = viewportRef.current
     if (!viewport) return
@@ -474,30 +351,16 @@ export function Whiteboard() {
       ? clusterView
       : ikigaiOn
         ? "ikigai"
-        : mapOn && goalMapCenter
-          ? "map"
-          : budgetOn
-            ? "budget"
-            : wheelOn
-              ? "wheel"
-              : null
+        : budgetOn
+          ? "budget"
+          : wheelOn
+            ? "wheel"
+            : null
   useEffect(() => {
     if (!visibleLayer) return
-    const frame = requestAnimationFrame(() => (visibleLayer === "map" ? fitMap(mapFocusRef.current) : fitAll()))
+    const frame = requestAnimationFrame(fitAll)
     return () => cancelAnimationFrame(frame)
-  }, [visibleLayer, fitAll, fitMap])
-
-  useEffect(() => {
-    if (!mapOn || !goalMapCenter) return
-    const frame = requestAnimationFrame(() => fitMap(mapFocusRef.current))
-    return () => cancelAnimationFrame(frame)
-  }, [rings, mapOn, goalMapCenter, fitMap])
-
-  useEffect(() => {
-    if (mapOn) return
-    setMapFocus(null)
-    setMapSelected(null)
-  }, [mapOn])
+  }, [visibleLayer, fitAll])
 
   const layer = useMemo<{ areas: TaggedArea[]; tags: string[] } | null>(() => {
     if (budgetOn) return { areas: budgetAreas(budgetZones), tags: BUDGET_TAGS }
@@ -523,21 +386,6 @@ export function Whiteboard() {
     () => [...new Set(notes.flatMap((note) => note.hashtags.map((t) => t.toLowerCase())))].sort((a, b) => a.localeCompare(b)),
     [notes],
   )
-  const graphShown = useMemo(
-    () =>
-      notes.filter((note) => {
-        const ring = goalRingOf(note, rings)
-        return graphVertexShown(note, ring >= 0 ? rings[ring].id : GRAPH_LONE, graphFilter)
-      }).length,
-    [notes, rings, graphFilter],
-  )
-  const graphNote = graphSelected ? (notes.find((note) => note.id === graphSelected) ?? null) : null
-
-  const selectGraphVertex = useCallback((id: string | null) => {
-    setGraphSelected(id)
-    if (id) setMapWindowOpen(true)
-  }, [])
-
   const updateNote = useCallback((id: string, change: (note: Note) => Note) => {
     setNotes((prev) => prev.map((note) => (note.id === id ? change(note) : note)))
   }, [])
@@ -603,22 +451,6 @@ export function Whiteboard() {
     [updateNote],
   )
 
-  const setFreeLine = useCallback((a: string, b: string, on: boolean) => {
-    setNotes((prev) =>
-      prev.map((note) => {
-        const ids = note.freeIds ?? []
-        if (on) {
-          if (note.id !== a || ids.includes(b)) return note
-          return { ...note, freeIds: [...ids, b] }
-        }
-        if ((note.id === a && ids.includes(b)) || (note.id === b && ids.includes(a))) {
-          return { ...note, freeIds: ids.filter((id) => id !== a && id !== b) }
-        }
-        return note
-      }),
-    )
-  }, [])
-
   const createCardAt = useCallback(
     (worldX: number, worldY: number, color: CardColorId) => {
       const id = newId("card")
@@ -649,10 +481,6 @@ export function Whiteboard() {
     return id
   }, [dockColor, screenToWorld])
 
-  const saveGraphSpot = useCallback((id: string, spot: GraphSpot) => {
-    setGraphSpots((prev) => ({ ...prev, [id]: spot }))
-  }, [])
-
   useEffect(() => {
     if (!goalFormOn) {
       setGoalCard(null)
@@ -666,7 +494,7 @@ export function Whiteboard() {
 
   const saveGoalCard = useCallback(
     (id: string, draft: GoalDraft) => {
-      updateNote(id, (note) => ({ ...note, text: draft.text, parentIds: draft.parentIds, goalPlan: draft.plan }))
+      updateNote(id, (note) => ({ ...note, text: draft.text, goalPlan: draft.plan }))
       setGoalCard((prev) => (prev?.id === id ? { id, fresh: false } : prev))
     },
     [updateNote],
@@ -689,11 +517,10 @@ export function Whiteboard() {
           labels: {},
           task: null,
           mapAngle: null,
-          parentIds: draft.parentIds,
           goalPlan: { ...DEFAULT_GOAL_PLAN, ground: draft.plan.ground, ownChoice: draft.plan.ownChoice, oneResult: true, split: true },
         }
         const updated = prev.map((note) =>
-          note.id === id ? { ...note, text: draft.text, parentIds: draft.parentIds, goalPlan: draft.plan } : note,
+          note.id === id ? { ...note, text: draft.text, goalPlan: draft.plan } : note,
         )
         return [...updated, sibling]
       })
@@ -970,44 +797,6 @@ export function Whiteboard() {
     )
   }, [])
 
-  /** A point was dragged along its ring. Dropping it on another ring also changes the level of the card. */
-  const commitMapPoint = useCallback(
-    (id: string, change: GoalMapCommit) =>
-      updateNote(id, (note) => ({
-        ...(change.level ? setGoalLevel(note, change.level, ringsRef.current) : note),
-        mapAngle: change.angle,
-      })),
-    [updateNote],
-  )
-
-  const focusMapRing = useCallback(
-    (ring: number | null) => {
-      setMapFocus(ring)
-      setMapSelected((current) => {
-        if (ring === null || !current) return current
-        const note = notes.find((n) => n.id === current)
-        return note && goalRingOf(note, ringsRef.current) === ring ? current : null
-      })
-      fitMap(ring)
-    },
-    [fitMap, notes],
-  )
-
-  const addMapRing = useCallback((name: string, afterId: string) => {
-    setRings((prev) => insertRing(prev, name, afterId) ?? prev)
-    setMapFocus(null)
-  }, [])
-
-  /** Removing an added ring takes its hashtag off the cards. The main rings never come here. */
-  const removeMapRing = useCallback((id: string) => {
-    const ring = ringsRef.current.find((r) => r.id === id)
-    if (!ring || !ring.custom) return
-    setNotes((prev) => stripRingTags(prev, ring))
-    setRings((prev) => prev.filter((r) => r.id !== id))
-    setMapFocus(null)
-    setMapSelected(null)
-  }, [])
-
   /** What sits under the pointer while a card is dragged: the side panel, a step or move, or a diagram region. */
   const ikigaiTargetAt = useCallback(
     (clientX: number, clientY: number): string | null => {
@@ -1172,7 +961,7 @@ export function Whiteboard() {
 
   const openGoalView = useCallback((next: GoalView) => {
     setMode("goals")
-    setGoalView(next)
+    setGoalView(toGoalView(next))
     setMenu(null)
     setDropHover(null)
     setMissionOpen(false)
@@ -1188,32 +977,12 @@ export function Whiteboard() {
   }, [])
 
   const closeMission = useCallback(() => setMissionOpen(false), [])
-  const openGraphMission = useCallback(() => setGraphMissionOpen(true), [])
-  const closeGraphMission = useCallback(() => setGraphMissionOpen(false), [])
-  const saveGraphMission = useCallback((text: string) => {
-    setMissionText(text)
-    setGraphMissionOpen(false)
-  }, [])
   const closeMissionRead = useCallback(() => setMissionReadOpen(false), [])
 
   const pressMissionButton = useCallback(() => {
     if (missionText.length > 0) setMissionReadOpen(true)
     else openMissionView("sentence")
   }, [missionText, openMissionView])
-
-  const writeMapMission = useCallback(() => openMissionView("sentence"), [openMissionView])
-
-  const pressMapMission = useCallback(() => {
-    if (missionText.length > 0) setMapWindowOpen(true)
-    else openMissionView("sentence")
-  }, [missionText, openMissionView])
-
-  const spaceMapPoints = useCallback(
-    () => setNotes((prev) => spaceGoalPoints(prev, mapScale, mapPointSize, rings)),
-    [mapScale, mapPointSize, rings],
-  )
-
-  const imagesOn = !mapOn && !graphOn
 
   const showImageNotice = useCallback((message: string) => {
     setImageNotice(message)
@@ -1263,7 +1032,6 @@ export function Whiteboard() {
   }, [])
 
   useEffect(() => {
-    if (!imagesOn) return
     function handlePaste(event: ClipboardEvent) {
       const target = event.target as HTMLElement | null
       if (target?.closest("input, textarea, select, [contenteditable='true']")) return
@@ -1276,12 +1044,11 @@ export function Whiteboard() {
     }
     document.addEventListener("paste", handlePaste)
     return () => document.removeEventListener("paste", handlePaste)
-  }, [imagesOn, attachImage])
+  }, [attachImage])
 
   const closeMenu = useCallback(() => setMenu(null), [])
   const clearSelection = useCallback(() => {
     setSelectedIds((prev) => (prev.length > 0 ? NO_IDS : prev))
-    setMapSelected(null)
   }, [])
 
   const toggleFocusMode = useCallback(() => {
@@ -1315,7 +1082,7 @@ export function Whiteboard() {
     <main
       ref={rootRef}
       onDragOver={(event) => {
-        if (!imagesOn || !event.dataTransfer.types.includes("Files")) return
+        if (!event.dataTransfer.types.includes("Files")) return
         event.preventDefault()
         const card = (event.target as HTMLElement).closest<HTMLElement>("[data-note-card]")
         event.dataTransfer.dropEffect = card ? "copy" : "none"
@@ -1325,7 +1092,7 @@ export function Whiteboard() {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) markImageDrop(null)
       }}
       onDrop={(event) => {
-        if (!imagesOn || !event.dataTransfer.types.includes("Files")) return
+        if (!event.dataTransfer.types.includes("Files")) return
         event.preventDefault()
         markImageDrop(null)
         const noteId = (event.target as HTMLElement).closest<HTMLElement>("[data-note-card]")?.dataset.noteId
@@ -1371,25 +1138,6 @@ export function Whiteboard() {
               }
             : null
         }
-        goalMap={
-          mapOn && goalMapCenter
-            ? {
-                center: goalMapCenter,
-                rings,
-                scale: mapScale,
-                pointSize: mapPointSize,
-                names: mapNames,
-                selectedId: mapSelected,
-                showAllThreads: mapAllThreads,
-                focusRing: mapFocus,
-                toWorld: screenToWorld,
-                onSelect: setMapSelected,
-                onMenu: openCardMenu,
-                onCommit: commitMapPoint,
-                onMission: pressMapMission,
-              }
-            : null
-        }
         wheel={
           wheelOn && wheelCenter
             ? {
@@ -1407,20 +1155,6 @@ export function Whiteboard() {
             : null
         }
         budget={budgetOn ? { zones: budgetZones, onMove: moveBudgetZone, onResize: resizeBudgetZone } : null}
-  links={
-  boardLinksOn
-  ? {
-  rings,
-  selectedId: selectedIds.length === 1 && editingId !== selectedIds[0] ? selectedIds[0] : null,
-  all: allBoardLinks,
-  missionText,
-  toWorld: screenToWorld,
-  onLinks: (id, parentIds) => updateNote(id, (note) => ({ ...note, parentIds })),
-  onFree: setFreeLine,
-            onNotice: showLinkNotice,
-  }
-  : null
-  }
         tagOnly={markersOn || goalsDropOn || (mode === "labels" && !budgetOn)}
         onZoneMove={moveZone}
         onZoneResize={resizeZone}
@@ -1635,37 +1369,13 @@ export function Whiteboard() {
         </>
       ) : null}
 
-      {graphOn ? (
-        <GraphCanvas
-          notes={notes}
-          rings={rings}
-          spots={graphSpots}
-          boxes={graphBoxes}
-          selectedId={graphSelected}
-          filter={graphFilter}
-          showText={graphShowText}
-          small={graphSmall}
-          missionText={missionText}
-          onMission={openGraphMission}
-          onLinks={(id, parentIds) => updateNote(id, (note) => ({ ...note, parentIds }))}
-          onFree={setFreeLine}
-          onSelect={selectGraphVertex}
-          onSpot={saveGraphSpot}
-          onBox={(id, box) => setGraphBoxes((prev) => ({ ...prev, [id]: box }))}
-          onMenu={openCardMenu}
-          onRename={(id, text) => updateNote(id, (note) => ({ ...note, text }))}
-          onAddCard={createGraphCard}
-        />
-      ) : null}
-
       {goalsOn ? (
         <>
           <div className="pointer-events-none absolute top-[11.5rem] bottom-24 left-4 flex min-h-0 flex-col items-start gap-3">
             {goalFormNote && goalCard ? (
               <GoalCardPanel
-                key={`${goalFormNote.id}:${goalFormNote.text}:${(goalFormNote.parentIds ?? []).join(",")}:${goalCard.fresh}`}
+                key={`${goalFormNote.id}:${goalFormNote.text}:${goalCard.fresh}`}
                 note={goalFormNote}
-                notes={notes}
                 rings={rings}
                 missionText={missionText}
                 fresh={goalCard.fresh}
@@ -1676,55 +1386,6 @@ export function Whiteboard() {
               />
             ) : null}
           </div>
-          {mapOn || graphOn ? (
-            <>
-              <div
-                inert={!mapWindowOpen}
-                aria-hidden={!mapWindowOpen}
-                className={`pointer-events-none absolute top-[11.5rem] bottom-24 left-4 flex transition-transform duration-300 ease-out motion-reduce:transition-none ${
-                  mapWindowOpen ? "translate-x-0" : "-translate-x-[calc(100%+1.5rem)]"
-                }`}
-              >
-                {graphOn && graphNote ? (
-                  <GraphVertexWindow
-                    key={graphNote.id}
-                    note={graphNote}
-                    notes={notes}
-                    rings={rings}
-                    tagColors={sectorState.tagColors}
-                    onUpdate={updateNote}
-                    onClose={() => setGraphSelected(null)}
-                  />
-                ) : (
-                <GoalMapWindow
-                  missionText={missionText}
-                  scale={mapScale}
-                  pointSize={mapPointSize}
-                  names={mapNames}
-                  showAll={mapAllThreads}
-                  onWriteMission={writeMapMission}
-                  onScale={setMapScale}
-                  onPointSize={setMapPointSize}
-                  onNames={setMapNames}
-                  onShowAll={setMapAllThreads}
-                  onSpace={spaceMapPoints}
-                  onClose={() => setMapWindowOpen(false)}
-                />
-                )}
-              </div>
-              {mapWindowOpen ? null : (
-                <button
-                  type="button"
-                  onClick={() => setMapWindowOpen(true)}
-                  aria-label="Show map window"
-                  title="Show map window"
-                  className="pointer-events-auto absolute top-[11.5rem] left-0 flex h-24 w-9 items-center justify-center rounded-r-xl border border-l-0 border-line bg-card text-ink-soft shadow-[0_12px_32px_-14px_rgba(35,39,43,0.45)] transition-colors hover:bg-desk hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                >
-                  <ChevronRight className="size-5" aria-hidden="true" />
-                </button>
-              )}
-            </>
-          ) : null}
           <div
             inert={!goalsPanelOpen}
             aria-hidden={!goalsPanelOpen}
@@ -1732,37 +1393,13 @@ export function Whiteboard() {
               goalsPanelOpen ? "translate-x-0" : "translate-x-[calc(100%+1.5rem)]"
             }`}
           >
-            {graphOn ? (
-              <GraphSettingsWindow
-                rings={rings}
-                tags={graphTags}
-                filter={graphFilter}
-                showText={graphShowText}
-                small={graphSmall}
-                shown={graphShown}
-                total={notes.length}
-                onFilter={setGraphFilter}
-                onShowText={setGraphShowText}
-                onSmall={setGraphSmall}
-                onClose={() => setGoalsPanelOpen(false)}
-              />
-            ) : (
             <GoalsPanel
               view={goalView}
               notes={notes}
-              rings={rings}
-              missionText={missionText}
               hoverId={dropHover}
-              focusRing={mapFocus}
-              selectedId={mapSelected}
-              onFocusRing={focusMapRing}
-              onSelectPoint={setMapSelected}
-              onAddRing={addMapRing}
-              onRemoveRing={removeMapRing}
               onClose={() => setGoalsPanelOpen(false)}
               onRemoveLevel={untagCard}
             />
-            )}
           </div>
           {goalsPanelOpen ? null : (
             <button
@@ -1834,17 +1471,13 @@ export function Whiteboard() {
         <div className="pointer-events-none absolute top-[11.5rem] right-4 bottom-24 flex">
           <TaskPanel
             note={selectedNote}
-            notes={notes}
-            missionText={missionText}
             labelLists={labelLists}
             onSave={saveCard}
           />
         </div>
       ) : null}
 
-      <div
-        className={`pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-4 ${graphOn ? "hidden" : ""}`}
-      >
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-4">
         <ZoomControls
           zoom={view.zoom}
           canZoomIn={view.zoom < MAX_ZOOM}
@@ -1852,10 +1485,7 @@ export function Whiteboard() {
           onZoomIn={() => zoomAtCenter(ZOOM_STEP)}
           onZoomOut={() => zoomAtCenter(1 / ZOOM_STEP)}
           onReset={() => zoomAtCenter(1 / view.zoom)}
-          onFit={() => (mapOn && goalMapCenter ? fitMap(mapFocus) : fitAll())}
-          linksAvailable={boardLinksOn}
-          allLinks={allBoardLinks}
-          onToggleAllLinks={() => setAllBoardLinks((on) => !on)}
+          onFit={fitAll}
           wand={{
             available: wandConfigured,
             label: selectedIds.length > 0 ? t("wand.board.selected") : t("wand.board.view"),
@@ -1870,43 +1500,18 @@ export function Whiteboard() {
             {wandNotice}
           </div>
         ) : null}
-        {mapOn || graphOn ? null : (
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2">
-            <CardDock
-              color={dockColor}
-              onColorChange={setDockColor}
-              onDrop={dropFromDock}
-              onPlaceCenter={placeAtCenter}
-              trashCount={trash.length}
-              binOver={binOver}
-              binRef={binRef}
-              onOpenTrash={() => setTrashOpen(true)}
-            />
-          </div>
-        )}
-        {boardLinksOn ? (
-          <div className="pointer-events-none flex max-w-72 flex-col items-end gap-2 pb-16">
-            {linkNotice ? (
-              <div
-                role="status"
-                className="pointer-events-auto flex max-w-72 items-start gap-2 rounded-lg border border-line bg-board/95 px-3 py-2 text-xs leading-relaxed text-ink shadow-[0_12px_32px_-14px_rgba(35,39,43,0.45)] backdrop-blur"
-              >
-                <span className="min-w-0 flex-1">{linkNotice}</span>
-                <button
-                  type="button"
-                  aria-label="Close notice"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={dismissLinkNotice}
-                  className="-mr-1 -mt-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-ink-soft hover:bg-line/40 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                >
-                  <X aria-hidden="true" className="size-4" />
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <span aria-hidden="true" />
-        )}
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2">
+          <CardDock
+            color={dockColor}
+            onColorChange={setDockColor}
+            onDrop={dropFromDock}
+            onPlaceCenter={placeAtCenter}
+            trashCount={trash.length}
+            binOver={binOver}
+            binRef={binRef}
+            onOpenTrash={() => setTrashOpen(true)}
+          />
+        </div>
       </div>
 
       {trashOpen ? <TrashPanel onClose={() => setTrashOpen(false)} /> : null}
@@ -1915,11 +1520,7 @@ export function Whiteboard() {
         <MissionWindow initialText={missionText} onSave={saveMission} onCancel={closeMission} />
       ) : null}
 
-      {graphMissionOpen && graphOn ? (
-  <MissionWindow initialText={missionText} onSave={saveGraphMission} onCancel={closeGraphMission} />
-  ) : null}
-  
-  {missionReadOpen && goalsOn && missionText.length > 0 ? (
+      {missionReadOpen && goalsOn && missionText.length > 0 ? (
         <MissionReadWindow text={missionText} onClose={closeMissionRead} />
       ) : null}
 
@@ -1955,33 +1556,14 @@ export function Whiteboard() {
           onRemoveHashtag={(tag) =>
             updateNote(menuNote.id, (note) => ({ ...note, hashtags: note.hashtags.filter((t) => t !== tag) }))
           }
-          goalAbove={
-  goalRingOf(menuNote, rings) < 0
-  ? undefined
-  : {
-  values: goalLinks(menuNote, new Map(notes.map((n) => [n.id, n])), rings),
-  options: [
-  { id: "mission", label: "The mission" },
-  ...notes
-  .filter((n) => n.id !== menuNote.id && goalRingOf(n, rings) >= 0 && goalRingOf(n, rings) < goalRingOf(menuNote, rings))
-  .map((n) => ({ id: n.id, label: n.text.trim().slice(0, 48) || "Untitled card" })),
-  ],
-  onChange: (values) => updateNote(menuNote.id, (note) => ({ ...note, parentIds: values })),
-  }
-  }
-  fields={{
+          fields={{
             text: menuNote.text,
             onText: (text) => updateNote(menuNote.id, (note) => ({ ...note, text })),
             level: goalLevelOf(menuNote, rings) ?? "",
             levels: GOAL_LEVELS.map((level) => ({ tag: level.tag, name: level.name })),
             onLevel: (tag) => updateNote(menuNote.id, (note) => setGoalLevel(note, tag, rings)),
           }}
-          showEditWords={!mapOn && !graphOn}
-          image={
-            imagesOn
-              ? { onFile: (file) => void attachImage(menuNote.id, file), onRemove: () => removeImage(menuNote.id) }
-              : undefined
-          }
+          image={{ onFile: (file) => void attachImage(menuNote.id, file), onRemove: () => removeImage(menuNote.id) }}
           wand={{ available: wandConfigured, onOpen: () => openSuggestions([menuNote]) }}
           onEdit={() => startEdit(menuNote.id)}
           onDelete={() => deleteNote(menuNote.id)}

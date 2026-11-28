@@ -1,7 +1,6 @@
 "use client"
 
 import clsx from "clsx"
-import type { ReactNode } from "react"
 import { useLanguage } from "@/components/language-provider"
 import { MODES, type ClusterView, type GoalView, type LabelView, type Mode, type MissionView } from "@/lib/board-data"
 
@@ -16,12 +15,6 @@ const GOAL_CONTROLS: { id: GoalView; name: string }[] = [
   { id: "life", name: "Life goals" },
   { id: "project", name: "Project goals" },
   { id: "tasks", name: "Tasks" },
-  { id: "map", name: "View" },
-]
-
-const VIEW_CONTROLS: { id: GoalView; name: string }[] = [
-  { id: "map", name: "Map" },
-  { id: "graph", name: "Graph" },
 ]
 
 const CLUSTER_CONTROLS: { id: ClusterView; name: string }[] = [
@@ -121,14 +114,9 @@ export function ModeSwitcher({
         <ViewControls
           label="Goals view"
           items={GOAL_CONTROLS}
-          current={goalView === "graph" ? "map" : goalView}
-          onPick={(id) => onGoalView(id === "map" && goalView === "graph" ? "graph" : id)}
+          current={goalView}
+          onPick={onGoalView}
           align="right"
-          below={
-            goalView === "map" || goalView === "graph" ? (
-              <ButtonGroup label="Map or graph" items={VIEW_CONTROLS} current={goalView} onPick={onGoalView} />
-            ) : null
-          }
         />
       ) : null}
     </div>
@@ -179,19 +167,16 @@ function ViewControls<T extends string>({
   current,
   onPick,
   align = "left",
-  below,
 }: {
   label: string
   items: { id: T; name: string }[]
   current: T
   onPick: (id: T) => void
   align?: "left" | "right"
-  below?: ReactNode
 }) {
   return (
     <div className={clsx("absolute top-full z-10 mt-2 flex w-max flex-col gap-2", align === "right" ? "right-0 items-end" : "left-0 items-start")}>
       <ButtonGroup label={label} items={items} current={current} onPick={onPick} />
-      {below}
     </div>
   )
 }

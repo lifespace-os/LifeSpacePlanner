@@ -6,10 +6,8 @@ import {
   getIkigaiItem,
   ikigaiRegionAt,
   type ClusterView,
-  type GoalNameMode,
   type IkigaiCenter,
   type Group,
-  type GoalRing,
   type LabelSetLists,
   type MissionChoice,
   type Mode,
@@ -28,9 +26,7 @@ import { SortZones } from "./sort-zones"
 import { BudgetZonesLayer } from "./budget-zones"
 import { GroupAreas } from "./group-areas"
 import { IkigaiCircles, IkigaiLabels } from "./ikigai-diagram"
-import { GoalMapLayer, type GoalMapCommit } from "./goal-map"
 import { SectorWheel, type SectorWheelBoardState } from "./sector-wheel"
-import { BoardLinks, type BoardLinkState } from "./board-links"
 
 type PanState = {
   pointerId: number
@@ -54,27 +50,6 @@ export type IkigaiBoardState = {
   onMoveGroup: (dx: number, dy: number) => void
 }
 
-export type GoalMapBoardState = {
-  center: IkigaiCenter
-  /** The rings in order from the mission outward: the main rings and any the person added. */
-  rings: GoalRing[]
-  /** Factor on the ring widths, set by the thickness control. */
-  scale: number
-  /** Point diameter in world units, typed in the left window. */
-  pointSize: number
-  names: GoalNameMode
-  selectedId: string | null
-  showAllThreads: boolean
-  /** The ring the list zoomed to, or null for the whole map. Only that ring's points show. */
-  focusRing: number | null
-  toWorld: (clientX: number, clientY: number) => { x: number; y: number }
-  onSelect: (id: string) => void
-  onMenu: (id: string, clientX: number, clientY: number) => void
-  onCommit: (id: string, change: GoalMapCommit) => void
-  /** The Mission circle in the center: opens the window with the sentence, or the mission field when it is empty. */
-  onMission: () => void
-}
-
 const GRID = 22
 
 export function Board({
@@ -92,10 +67,8 @@ export function Board({
   selectionRef,
   editingId,
   ikigai,
-  goalMap,
   wheel,
   budget,
-  links,
   tagOnly,
   onZoneMove,
   onZoneResize,
@@ -133,8 +106,6 @@ export function Board({
   selectionRef: RefObject<string[]>
   editingId: string | null
   ikigai: IkigaiBoardState | null
-  /** Set only while Goals > Map is open. The rings are not drawn anywhere else. */
-  goalMap: GoalMapBoardState | null
   /** Set only while a Labels view is open. The wheel sits to the right of the cards and is a drop target. */
   wheel: SectorWheelBoardState | null
   /** Set only in Labels > Investment and Expense. The two zones tag cards like Want and Must do. */
@@ -143,8 +114,6 @@ export function Board({
     onMove: (id: BudgetZoneId, dx: number, dy: number) => void
     onResize: (id: BudgetZoneId, zone: Zone) => void
   } | null
-  /** Set only on the free boards: the link handle on the selected card and the goal-above lines. */
-  links: BoardLinkState | null
   /** Markers view: cards move freely, and a drop on the marker area tags them and sends them back. */
   tagOnly: boolean
   onZoneMove: (id: ZoneId, dx: number, dy: number) => void
@@ -352,25 +321,7 @@ export function Board({
 
         {wheel ? <SectorWheel wheel={wheel} /> : null}
 
-        {goalMap ? (
-          <GoalMapLayer
-            center={goalMap.center}
-              notes={notes}
-              rings={goalMap.rings}
-              scale={goalMap.scale}
-              pointSize={goalMap.pointSize}
-              names={goalMap.names}
-              onMission={goalMap.onMission}
-            zoom={view.zoom}
-            selectedId={goalMap.selectedId}
-            showAllThreads={goalMap.showAllThreads}
-            focusRing={goalMap.focusRing}
-            toWorld={goalMap.toWorld}
-            onSelect={goalMap.onSelect}
-            onMenu={goalMap.onMenu}
-            onCommit={goalMap.onCommit}
-          />
-        ) : wheel?.cardsHidden ? null : (
+        {wheel?.cardsHidden ? null : (
           <>
             <SelectionBox
               notes={notes}
@@ -414,8 +365,6 @@ export function Board({
                 />
               )
             })}
-
-            {links ? <BoardLinks notes={notes} links={links} zoom={view.zoom} /> : null}
           </>
         )}
 

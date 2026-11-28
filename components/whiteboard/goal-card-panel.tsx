@@ -7,8 +7,6 @@ import {
   getGoalLevel,
   goalChecks,
   goalLevelOf,
-  goalLinks,
-  goalRingOf,
   hasHashtag,
   looksLikeTwoResults,
   splitGoalSentence,
@@ -18,7 +16,7 @@ import {
   type Note,
 } from "@/lib/board-data"
 
-export type GoalDraft = { text: string; parentIds: string[]; plan: GoalPlan }
+export type GoalDraft = { text: string; plan: GoalPlan }
 
 const PANEL_CLASS =
   "pointer-events-auto flex min-h-0 w-96 max-w-[calc(100vw-2rem)] flex-col rounded-2xl border border-line bg-card shadow-[0_12px_32px_-14px_rgba(35,39,43,0.45)]"
@@ -121,7 +119,6 @@ function SplitForm({
 /** The side panel of a Life goals or Project goals card. It never appears for the other levels or for Map. */
 export function GoalCardPanel({
   note,
-  notes,
   rings = BUILT_IN_RINGS,
   missionText,
   fresh,
@@ -131,7 +128,6 @@ export function GoalCardPanel({
   tagColors,
 }: {
   note: Note
-  notes: Note[]
   rings?: GoalRing[]
   /** Labels hashtags show in the color of their sector or zone. */
   tagColors?: Record<string, string>
@@ -144,33 +140,25 @@ export function GoalCardPanel({
 }) {
   const uid = useId()
   const focusedOnce = useRef(false)
-  const byId = new Map(notes.map((n) => [n.id, n]))
-  const storedLinks = goalLinks(note, byId, rings)
   const storedPlan: GoalPlan = { ...DEFAULT_GOAL_PLAN, ...note.goalPlan }
 
   const [text, setText] = useState(note.text)
-  const [parentIds, setParentIds] = useState<string[]>(storedLinks)
   const [plan, setPlan] = useState<GoalPlan>(storedPlan)
   const [splitAt, setSplitAt] = useState<"result" | "scale" | null>(null)
   const [first, setFirst] = useState("")
   const [second, setSecond] = useState("")
 
   const level = getGoalLevel(goalLevelOf(note, rings))
-  const ring = goalRingOf(note, rings)
-  const above = notes.filter((n) => n.id !== note.id && goalRingOf(n, rings) >= 0 && goalRingOf(n, rings) < ring)
   const missionSaved = missionText.length > 0
   const hasMust = hasHashtag(note, "must")
   const flagged = looksLikeTwoResults(text)
   const checks = goalChecks(text, plan)
   const written = text.trim().length > 0
 
-  const saved =
-    JSON.stringify([text.trim(), parentIds, plan]) === JSON.stringify([note.text.trim(), storedLinks, storedPlan])
+  const saved = JSON.stringify([text.trim(), plan]) === JSON.stringify([note.text.trim(), storedPlan])
 
   const patch = (change: Partial<GoalPlan>) => setPlan((prev) => ({ ...prev, ...change }))
-  const draft = (): GoalDraft => ({ text: text.trim(), parentIds, plan })
-  const toggleParent = (id: string) =>
-    setParentIds((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]))
+  const draft = (): GoalDraft => ({ text: text.trim(), plan })
 
   function openSplit(where: "result" | "scale") {
     const parts = splitGoalSentence(text)
@@ -180,7 +168,7 @@ export function GoalCardPanel({
   }
 
   function confirmSplit() {
-    onSplit(note.id, { text: first.trim(), parentIds, plan: { ...plan, split: true, oneResult: true } }, second.trim())
+    onSplit(note.id, { text: first.trim(), plan: { ...plan, split: true, oneResult: true } }, second.trim())
   }
 
   const splitForm = (
@@ -235,31 +223,6 @@ export function GoalCardPanel({
             </ul>
           </section>
         ) : null}
-
-        <fieldset>
-          <legend>
-            <Question>The goals above it</Question>
-          </legend>
-          <Hint>Choose one or more. A goal may be on any ring closer to the center, or be the mission.</Hint>
-          <div className="mt-1 flex max-h-48 flex-col overflow-y-auto">
-            {[{ id: "mission", label: "The mission" }, ...above.map((n) => ({ id: n.id, label: n.text.trim().slice(0, 48) || "Untitled card" }))].map(
-              (option) => (
-                <label
-                  key={option.id}
-                  className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5 text-sm text-ink transition-colors hover:bg-desk has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent"
-                >
-                  <input
-                    type="checkbox"
-                    checked={parentIds.includes(option.id)}
-                    onChange={() => toggleParent(option.id)}
-                    className="mt-0.5 size-4 shrink-0 accent-accent"
-                  />
-                  <span className="min-w-0 break-words text-pretty">{option.label}</span>
-                </label>
-              ),
-            )}
-          </div>
-        </fieldset>
 
         <fieldset>
           <legend>

@@ -1,16 +1,7 @@
 import { TONES as MISSION_TONES, labelAt as missionLabelAt } from "@/components/dashboard/mission-tile"
 import { PDF_HEIGHT, PDF_WIDTH, buildPdf } from "@/components/dashboard/export-pdf"
-import {
-  GOAL_RING_TAGS,
-  IKIGAI,
-  IKIGAI_CIRCLES,
-  IKIGAI_SIZE,
-  goalSectorStart,
-  ikigaiCircleOffset,
-  type GoalRing,
-} from "@/lib/board-data"
+import { IKIGAI, IKIGAI_CIRCLES, IKIGAI_SIZE, ikigaiCircleOffset } from "@/lib/board-data"
 import { percent, type Flow, type FinishedCounts } from "@/lib/dashboard"
-import { GRAPH_MISSION_R, GRAPH_VERTEX_R } from "@/lib/graph-layout"
 import {
   DEFAULT_LANGUAGE,
   localeFor,
@@ -23,11 +14,10 @@ import {
 } from "@/lib/i18n"
 import type { LabelShareGroup } from "@/lib/label-shares"
 import { WEEKS_PER_YEAR, type LifeGrid } from "@/lib/life-weeks"
-import type { GraphTileData, MapTileData } from "@/lib/map-tile"
 import { MISSION_REGIONS, type MissionCounts } from "@/lib/mission-counts"
 import type { WheelSlice, WheelsData } from "@/lib/wheels"
 
-export type SheetPart = "counts" | "flow" | "mission" | "map" | "wheels" | "labels" | "life"
+export type SheetPart = "counts" | "flow" | "mission" | "wheels" | "labels" | "life"
 export type SheetFormat = "image" | "pdf"
 
 /** Numbers and shapes only. Card text, task titles, goal names, owner names, and the weekly review never reach this type. */
@@ -35,11 +25,6 @@ export type SheetData = {
   counts: FinishedCounts | null
   flow: Flow
   mission: MissionCounts
-  map: MapTileData
-  graph: GraphTileData
-  /** Fill color of each card's dot, by card id. */
-  dotFills: Map<string, string>
-  rings: GoalRing[]
   wheels: WheelsData
   labels: LabelShareGroup[]
   life: LifeGrid | null
@@ -376,175 +361,6 @@ function missionBlock(data: SheetData): Block {
   }
 }
 
-function mapBlock(data: SheetData): Block {
-  const { map, rings, dotFills } = data
-  const size = 640
-  const scale = size / (map.half * 2)
-  const { edges } = map
-  return {
-    height: TITLE + size,
-    draw(ctx, x, y) {
-      title(ctx, W.t("dashboard.map.title"), x, y)
-      const cx = x + CONTENT / 2
-      const cy = y + TITLE + size / 2
-      const at = (value: number) => value * scale
-
-      rings.forEach((_, ring) => {
-        ctx.beginPath()
-        ctx.arc(cx, cy, at(edges[ring + 1]!), 0, TAU)
-        ctx.arc(cx, cy, at(edges[ring]!), 0, TAU)
-        ctx.globalAlpha = 0.035 + ring * 0.03
-        ctx.fillStyle = P.accent
-        ctx.fill("evenodd")
-        ctx.globalAlpha = 1
-        ctx.strokeStyle = P.line
-        ctx.lineWidth = 1.5
-        ctx.beginPath()
-        ctx.arc(cx, cy, at(edges[ring + 1]!), 0, TAU)
-        ctx.moveTo(cx + at(edges[ring]!), cy)
-        ctx.arc(cx, cy, at(edges[ring]!), 0, TAU)
-        ctx.stroke()
-      })
-      GOAL_RING_TAGS[0]!.forEach((_, i) => {
-        const angle = goalSectorStart(i)
-        ctx.beginPath()
-        ctx.moveTo(cx + at(edges[0]!) * Math.cos(angle), cy + at(edges[0]!) * Math.sin(angle))
-        ctx.lineTo(cx + at(edges[1]!) * Math.cos(angle), cy + at(edges[1]!) * Math.sin(angle))
-        ctx.strokeStyle = P.line
-        ctx.lineWidth = 1.5
-        ctx.stroke()
-      })
-
-      ctx.beginPath()
-      ctx.arc(cx, cy, at(edges[0]!), 0, TAU)
-      ctx.fillStyle = P.card
-      ctx.fill()
-      ctx.strokeStyle = P.accent
-      ctx.lineWidth = 2
-      ctx.stroke()
-      write(ctx, W.t("dashboard.sheet.missionCenter"), cx, cy, { size: 14, weight: 600, align: "center", base: "middle" })
-
-      rings.forEach(({ name }, ring) => {
-        const mid = (edges[ring]! + edges[ring + 1]!) / 2
-        haloText(ctx, name.toUpperCase(), cx, cy - at(mid) + 3, { size: Math.max(10, 26 * scale), weight: 600 })
-      })
-
-      ctx.lineCap = "round"
-      ctx.strokeStyle = P.accent
-      ctx.globalAlpha = 0.75
-      ctx.lineWidth = Math.max(1.5, 3.5 * scale)
-      for (const thread of map.threads) {
-        ctx.beginPath()
-        ctx.moveTo(cx + at(thread.x1 - map.half), cy + at(thread.y1 - map.half))
-        ctx.lineTo(cx + at(thread.x2 - map.half), cy + at(thread.y2 - map.half))
-        ctx.stroke()
-      }
-      ctx.globalAlpha = 1
-
-      for (const point of map.points) {
-        ctx.beginPath()
-        ctx.arc(cx + at(point.x - map.half), cy + at(point.y - map.half), Math.max(5, 17 * scale), 0, TAU)
-        ctx.fillStyle = dotFills.get(point.id) ?? P.fallbackDot
-        ctx.fill()
-        ctx.strokeStyle = P.ink
-        ctx.lineWidth = 1.5
-        ctx.stroke()
-      }
-    },
-  }
-}
-
-function graphBlock(data: SheetData): Block {
-  const { graph, dotFills } = data
-  const { box: view } = graph
-  const scale = Math.min(CONTENT / view.width, 640 / view.height)
-  const width = view.width * scale
-  const height = view.height * scale
-  return {
-    height: TITLE + height,
-    draw(ctx, x, y) {
-      title(ctx, W.t("dashboard.map.graph"), x, y)
-      const ox = x + (CONTENT - width) / 2 - view.x * scale
-      const oy = y + TITLE - view.y * scale
-      const px = (value: number) => ox + value * scale
-      const py = (value: number) => oy + value * scale
-      const stroke = Math.max(1.2, 3 * scale)
-
-      for (const cluster of graph.clusters) {
-        ctx.beginPath()
-        ctx.roundRect(px(cluster.x), py(cluster.y), cluster.width * scale, cluster.height * scale, 36 * scale)
-        ctx.globalAlpha = 0.05 + cluster.ring * 0.025
-        ctx.fillStyle = P.accent
-        ctx.fill()
-        ctx.globalAlpha = 0.55
-        ctx.strokeStyle = P.accent
-        ctx.lineWidth = stroke
-        ctx.stroke()
-        ctx.globalAlpha = 1
-        ctx.save()
-        ctx.beginPath()
-        ctx.roundRect(px(cluster.x), py(cluster.y), cluster.width * scale, cluster.height * scale, 36 * scale)
-        ctx.clip()
-        write(ctx, cluster.name, px(cluster.x + 28), py(cluster.y + 40), { size: Math.max(11, 26 * scale), weight: 600 })
-        ctx.restore()
-      }
-
-      if (graph.loneLabelAt) {
-        haloText(ctx, W.t("dashboard.sheet.lone"), px(graph.loneLabelAt.x), py(graph.loneLabelAt.y), {
-          size: Math.max(11, 22 * scale),
-          align: "left",
-        })
-      }
-
-      ctx.lineCap = "round"
-      const lines = (items: { x1: number; y1: number; x2: number; y2: number }[], color: string, alpha: number) => {
-        ctx.strokeStyle = color
-        ctx.globalAlpha = alpha
-        ctx.lineWidth = Math.max(1.2, 3.5 * scale)
-        for (const line of items) {
-          ctx.beginPath()
-          ctx.moveTo(px(line.x1), py(line.y1))
-          ctx.lineTo(px(line.x2), py(line.y2))
-          ctx.stroke()
-        }
-        ctx.globalAlpha = 1
-      }
-      lines(graph.freeLines, P.tie, 0.85)
-      lines(graph.links, P.accent, 0.7)
-
-      const mx = px(graph.mission.x)
-      const my = py(graph.mission.y)
-      ctx.beginPath()
-      ctx.arc(mx, my, GRAPH_MISSION_R * 1.12 * scale, 0, TAU)
-      ctx.globalAlpha = 0.35
-      ctx.strokeStyle = P.accent
-      ctx.lineWidth = stroke
-      ctx.stroke()
-      ctx.globalAlpha = 1
-      ctx.beginPath()
-      ctx.arc(mx, my, GRAPH_MISSION_R * scale, 0, TAU)
-      ctx.fillStyle = P.card
-      ctx.fill()
-      ctx.lineWidth = Math.max(1.5, 4 * scale)
-      ctx.stroke()
-      ctx.beginPath()
-      ctx.arc(mx, my, GRAPH_MISSION_R * 0.4 * scale, 0, TAU)
-      ctx.fillStyle = P.accent
-      ctx.fill()
-
-      for (const vertex of graph.vertices) {
-        ctx.beginPath()
-        ctx.arc(px(vertex.x), py(vertex.y), Math.max(4, GRAPH_VERTEX_R * scale), 0, TAU)
-        ctx.fillStyle = dotFills.get(vertex.id) ?? P.fallbackDot
-        ctx.fill()
-        ctx.strokeStyle = P.ink
-        ctx.lineWidth = 1.2
-        ctx.stroke()
-      }
-    },
-  }
-}
-
 function drawWheel(ctx: Ctx, name: string, slices: WheelSlice[], cx: number, top: number, tagNames: boolean) {
   const outer = 105
   const inner = 30
@@ -782,7 +598,6 @@ function blocksFor(data: SheetData, options: SheetOptions): Block[] {
   if (wanted.has("counts")) blocks.push(countsBlock(data))
   if (wanted.has("flow")) blocks.push(flowBlock(data))
   if (wanted.has("mission")) blocks.push(missionBlock(data))
-  if (wanted.has("map")) blocks.push(mapBlock(data), graphBlock(data))
   if (wanted.has("wheels")) blocks.push(wheelsBlock(data, options.tagNames))
   if (wanted.has("labels")) blocks.push(labelsBlock(data, options.tagNames))
   if (wanted.has("life")) {

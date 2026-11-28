@@ -12,9 +12,7 @@ import type { IkigaiCircleId } from "@/lib/board-data"
 import {
   addHashtag,
   describeCard,
-  linkCard,
   linkCircle,
-  linkMission,
   noteToTask,
   searchCards,
   setWebLinks,
@@ -188,7 +186,6 @@ export function CardSearch() {
         onQuery={setQuery}
         hits={hits}
         chosen={chosen}
-        linkHits={(text) => searchCards(text, notes, cards, columnsByBoard)}
         feedback={feedback}
         onPick={(ref) => {
           setChosenRef(ref)
@@ -196,9 +193,7 @@ export function CardSearch() {
         }}
         onConvert={convert}
         onAddTag={(raw) => chosen !== null && apply(addHashtag(notes, cards, chosen.ref, raw, rings))}
-        onLinkMission={() => chosen && apply(linkMission(notes, cards, chosen.ref))}
         onLinkCircle={(circle: IkigaiCircleId) => chosen && apply(linkCircle(notes, cards, chosen.ref, circle))}
-        onLinkCard={(target) => chosen && apply(linkCard(notes, cards, chosen.ref, target))}
         onWebLinks={(links) => chosen && apply(setWebLinks(notes, cards, chosen.ref, links))}
       />
 

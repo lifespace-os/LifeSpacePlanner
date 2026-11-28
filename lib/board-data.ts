@@ -9,7 +9,7 @@ export type LabelView = "spheres" | "happiness" | "budget"
 
 export type MissionView = "sentence" | "ikigai" | "markers"
 
-export type GoalView = "needs" | "life" | "project" | "tasks" | "map" | "graph"
+export type GoalView = "needs" | "life" | "project" | "tasks"
 
 export type ZoneId = "want" | "must"
 
@@ -753,22 +753,24 @@ export const GOAL_LEVELS: GoalLevel[] = [
 
 export const GOAL_TAGS = GOAL_LEVELS.map((level) => level.tag)
 
-/** The levels that each view takes drops for. Map takes none. */
-export const GOAL_VIEW_LEVELS: Record<Exclude<GoalView, "map" | "graph">, string[]> = {
+/** The levels that each view takes drops for. */
+export const GOAL_VIEW_LEVELS: Record<GoalView, string[]> = {
   needs: ["need", "dream", "want"],
   life: ["life-goal"],
   project: ["project-goal"],
   tasks: ["task"],
 }
 
+/** A stored view that no longer exists (the old "map" and "graph") opens the first level view. */
+export function toGoalView(value: unknown): GoalView {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(GOAL_VIEW_LEVELS, value) ? (value as GoalView) : "needs"
+}
+
 export function getGoalLevel(tag: string | null | undefined) {
   return GOAL_LEVELS.find((level) => level.tag === tag) ?? null
 }
 
-/**
- * A ring of the Map. The main rings are fixed. A ring the person adds carries one hashtag, made from its name,
- * and lives only on the Map.
- */
+/** A goal ring: the main rings are fixed. Custom rings saved earlier stay in settings but are no longer drawn. */
 export type GoalRing = { id: string; name: string; tags: string[]; width: number; custom: boolean }
 
 /** The main rings, counted from the mission outward: 0 needs, dreams, wants; 1 life; 2 project; 3 tasks. */
@@ -778,13 +780,6 @@ export const BUILT_IN_RINGS: GoalRing[] = [
   { id: "project", name: "Project goals", tags: ["project-goal"], width: 200, custom: false },
   { id: "tasks", name: "Tasks", tags: ["task"], width: 260, custom: false },
 ]
-
-export const GOAL_RING_TAGS: string[][] = BUILT_IN_RINGS.map((ring) => ring.tags)
-
-export const GOAL_RING_NAMES = BUILT_IN_RINGS.map((ring) => ring.name)
-
-/** Width of an added ring before the thickness factor. */
-export const NEW_RING_WIDTH = 150
 
 export function ringTags(rings: GoalRing[]) {
   return rings.flatMap((ring) => ring.tags)
@@ -802,239 +797,9 @@ export function goalRingOf(note: Note, rings: GoalRing[] = BUILT_IN_RINGS): numb
   return level ? rings.findIndex((ring) => ring.tags.includes(level)) : -1
 }
 
-/** The hashtag a new ring would carry, or null when the name leaves nothing to write. A taken tag gets a number. */
-export function newRingTag(name: string, rings: GoalRing[]): string | null {
-  const base = groupTag(name)
-  if (!base) return null
-  const taken = new Set([...ringTags(rings), ...ringTags(BUILT_IN_RINGS)])
-  let tag = base
-  for (let n = 2; taken.has(tag); n++) tag = `${base.slice(0, 28)}-${n}`
-  return tag
-}
-
-/** Adds a ring right after the ring with `afterId`, or at the end when that ring is not found. */
-export function insertRing(rings: GoalRing[], name: string, afterId: string): GoalRing[] | null {
-  const tag = newRingTag(name, rings)
-  if (!tag) return null
-  const ring: GoalRing = { id: `ring-${tag}`, name: name.trim().replace(/\s+/g, " "), tags: [tag], width: NEW_RING_WIDTH, custom: true }
-  const at = rings.findIndex((r) => r.id === afterId)
-  const index = at < 0 ? rings.length : at + 1
-  return [...rings.slice(0, index), ring, ...rings.slice(index)]
-}
-
-/** Takes a removed ring's hashtag off every card that carries it. Those cards lose their place on the ring and their link. */
-export function stripRingTags(notes: Note[], ring: GoalRing): Note[] {
-  const tags = ring.tags.map((t) => t.toLowerCase())
-  return notes.map((note) =>
-    note.hashtags.some((t) => tags.includes(t.toLowerCase()))
-      ? {
-          ...note,
-          hashtags: note.hashtags.filter((t) => !tags.includes(t.toLowerCase())),
-          mapAngle: null,
-          parentIds: [],
-        }
-      : note,
-  )
-}
-
-/** Sets a card's level. A new level replaces the previous one; other hashtags stay. A link survives only on the same ring. */
+/** Sets a card's level. A new level replaces the previous one; other hashtags and stored data stay. */
 export function setGoalLevel(note: Note, tag: string, rings: GoalRing[] = BUILT_IN_RINGS): Note {
-  const ring = goalRingOf(note, rings)
-  const level = goalLevelOf(note, rings)
-  const next = retag(note, ringTags(rings), tag)
-  const nextRing = rings.findIndex((r) => r.tags.includes(tag))
-  const kept = level === tag ? next : { ...next, mapAngle: null }
-  return ring !== nextRing && kept.parentIds?.length ? { ...kept, parentIds: [] } : kept
-}
-
-/** Radius of the small mission circle in canvas pixels. It does not change with ring thickness. */
-export const GOAL_MAP_MISSION_RADIUS = 110
-
-/** The thickness field: a factor on every ring width, typed as a percent. The top is a guard against a typo, not a design limit. */
-export const GOAL_RING_SCALE = { min: 0.2, max: 10, step: 0.1, initial: 1 }
-
-/** The point size field: the diameter of a point in canvas pixels. */
-export const GOAL_POINT_SIZE = { min: 8, max: 120, initial: 22 }
-
-export type GoalNameMode = "pointer" | "selected" | "always"
-
-export const GOAL_NAME_MODES: { id: GoalNameMode; label: string }[] = [
-  { id: "pointer", label: "Under the pointer" },
-  { id: "selected", label: "On the selected point" },
-  { id: "always", label: "Always" },
-]
-
-/** Radii of the Map: the mission circle, then one edge for every ring, outward. */
-export function goalMapEdges(scale = GOAL_RING_SCALE.initial, rings: GoalRing[] = BUILT_IN_RINGS): number[] {
-  const edges = [GOAL_MAP_MISSION_RADIUS]
-  for (const ring of rings) edges.push(edges[edges.length - 1] + ring.width * scale)
-  return edges
-}
-
-/** Radius the points of a ring sit on. The first ring keeps its points toward the outer edge, clear of its title. */
-export function goalRingRadius(edges: number[], ring: number) {
-  return ring === 0 ? edges[0] + (edges[1] - edges[0]) * 0.7 : (edges[ring] + edges[ring + 1]) / 2
-}
-
-const SECTOR = (2 * Math.PI) / 3
-
-/** The first ring is cut into three equal sectors, starting at the top and running clockwise. */
-export function goalSectorStart(index: number) {
-  return -Math.PI / 2 + index * SECTOR
-}
-
-/** The level a canvas point stands for on the Map, or null over the mission or outside the rings. */
-export function goalMapTagAt(
-  x: number,
-  y: number,
-  center: IkigaiCenter,
-  scale = GOAL_RING_SCALE.initial,
-  rings: GoalRing[] = BUILT_IN_RINGS,
-): string | null {
-  const edges = goalMapEdges(scale, rings)
-  const dx = x - center.x
-  const dy = y - center.y
-  const distance = Math.hypot(dx, dy)
-  if (distance < edges[0] || distance > edges[edges.length - 1]) return null
-  const ring = edges.findIndex((edge, i) => i > 0 && distance <= edge) - 1
-  if (ring !== 0) return rings[ring].tags[0]
-  const turn = (((Math.atan2(dy, dx) + Math.PI / 2) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)
-  return GOAL_RING_TAGS[0][Math.min(2, Math.floor(turn / SECTOR))]
-}
-
-/** Wraps an angle into the range the Map uses: from the top, clockwise. */
-export function goalAngle(angle: number) {
-  const turn = (((angle + Math.PI / 2) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)
-  return turn - Math.PI / 2
-}
-
-const SECTOR_MARGIN = 0.12
-
-/** Keeps an angle on the ring of a level. The first ring holds each level inside its own sector. */
-export function clampGoalAngle(tag: string, angle: number) {
-  const wrapped = goalAngle(angle)
-  const sector = GOAL_RING_TAGS[0].indexOf(tag)
-  if (sector < 0) return wrapped
-  const start = goalSectorStart(sector)
-  return Math.min(start + SECTOR - SECTOR_MARGIN, Math.max(start + SECTOR_MARGIN, wrapped))
-}
-
-/**
- * Everything a card is linked to on the Map, in the order chosen: card ids and "mission".
- * A link may run to any card on a ring closer to the center, or to the mission. A link counts only when it is valid now.
- */
-export function goalLinks(note: Note, byId: Map<string, Note>, rings: GoalRing[] = BUILT_IN_RINGS): string[] {
-  const ring = goalRingOf(note, rings)
-  if (ring < 0) return []
-  const found: string[] = []
-  for (const id of note.parentIds ?? []) {
-    if (found.includes(id)) continue
-    if (id === "mission") {
-      found.push(id)
-      continue
-    }
-    const parent = byId.get(id)
-    const parentRing = parent ? goalRingOf(parent, rings) : -1
-    if (parent && parentRing >= 0 && parentRing < ring) found.push(id)
-  }
-  return found
-}
-
-/** One free line. `fromId` is the card that stores it; `toId` is another card or "mission". */
-export type FreeEdge = { id: string; fromId: string; toId: string }
-
-/** Every free line between existing cards or the mission, each pair once. It never reads rings. */
-export function freeEdges(notes: Note[]): FreeEdge[] {
-  const ids = new Set(notes.map((note) => note.id))
-  const seen = new Set<string>()
-  const found: FreeEdge[] = []
-  for (const note of notes) {
-    for (const toId of note.freeIds ?? []) {
-      if (toId === note.id || (toId !== "mission" && !ids.has(toId))) continue
-      const key = [note.id, toId].sort().join("~")
-      if (seen.has(key)) continue
-      seen.add(key)
-      found.push({ id: `${note.id}~${toId}`, fromId: note.id, toId })
-    }
-  }
-  return found
-}
-
-/** The id of the thread that runs from a card to one goal above it. */
-export function goalThreadId(from: string, to: string) {
-  return `${from}>${to}`
-}
-
-/** The threads of a point: every link inward through the goals above it, and outward to everything below it. */
-export function goalThreadsFor(notes: Note[], id: string, rings: GoalRing[] = BUILT_IN_RINGS): Set<string> {
-  const byId = new Map(notes.map((note) => [note.id, note]))
-  const found = new Set<string>()
-
-  const seenUp = new Set([id])
-  const up = [id]
-  while (up.length > 0) {
-    const current = byId.get(up.shift()!)
-    if (!current) continue
-    for (const link of goalLinks(current, byId, rings)) {
-      found.add(goalThreadId(current.id, link))
-      if (link !== "mission" && !seenUp.has(link)) {
-        seenUp.add(link)
-        up.push(link)
-      }
-    }
-  }
-
-  const seenDown = new Set([id])
-  const down = [id]
-  while (down.length > 0) {
-    const parent = down.shift()!
-    for (const note of notes) {
-      if (!goalLinks(note, byId, rings).includes(parent)) continue
-      found.add(goalThreadId(note.id, parent))
-      if (!seenDown.has(note.id)) {
-        seenDown.add(note.id)
-        down.push(note.id)
-      }
-    }
-  }
-  return found
-}
-
-/** The shortest chain from a point to the mission: the card, each goal on the way, then the mission. */
-export type GoalChain = {
-  /** The cards of the shortest path, starting with the selected point. Only the point itself when no path exists. */
-  steps: Note[]
-  /** True when a path to the mission exists. */
-  reachesMission: boolean
-}
-
-export function goalChainFor(notes: Note[], id: string, rings: GoalRing[] = BUILT_IN_RINGS): GoalChain | null {
-  const byId = new Map(notes.map((note) => [note.id, note]))
-  const start = byId.get(id)
-  if (!start || goalRingOf(start, rings) < 0) return null
-
-  const cameFrom = new Map<string, string>()
-  const seen = new Set([id])
-  const queue = [id]
-  while (queue.length > 0) {
-    const current = byId.get(queue.shift()!)
-    if (!current) continue
-    for (const link of goalLinks(current, byId, rings)) {
-      if (link === "mission") {
-        const steps: Note[] = []
-        for (let at: string | undefined = current.id; at !== undefined; at = cameFrom.get(at)) {
-          const note = byId.get(at)
-          if (note) steps.unshift(note)
-        }
-        return { steps, reachesMission: true }
-      }
-      if (seen.has(link)) continue
-      seen.add(link)
-      cameFrom.set(link, current.id)
-      queue.push(link)
-    }
-  }
-  return { steps: [start], reachesMission: false }
+  return retag(note, ringTags(rings), tag)
 }
 
 export const DEFAULT_GOAL_PLAN: GoalPlan = {
@@ -1080,132 +845,6 @@ export function goalChecks(text: string, plan: GoalPlan): GoalCheck[] {
     { id: "checkable", label: "Result can be checked", passed: plan.sign.trim().length > 0 },
     { id: "scale", label: "Scale is realistic or it was split", passed: plan.reach === "now" || plan.split },
   ]
-}
-
-export type GoalMapPoint = { id: string; ring: number; angle: number; x: number; y: number }
-
-/** A thread runs from a card (`from`) to one goal above it. `to` is that card's id, or "mission". */
-export type GoalMapThread = { id: string; from: string; to: string; x1: number; y1: number; x2: number; y2: number }
-
-const POINT_GAP = 78
-
-/**
- * Places every card that has a level as a point on its ring, with a thread to the goal above it.
- * A card's saved angle wins; `drag` overrides one point while it is being dragged.
- */
-export function layoutGoalMap(
-  notes: Note[],
-  center: IkigaiCenter,
-  options: { scale?: number; pointSize?: number; rings?: GoalRing[]; drag?: { id: string; angle: number } | null } = {},
-): { points: GoalMapPoint[]; threads: GoalMapThread[] } {
-  const rings = options.rings ?? BUILT_IN_RINGS
-  const edges = goalMapEdges(options.scale, rings)
-  const drag = options.drag ?? null
-  const pointGap = Math.max(POINT_GAP, (options.pointSize ?? GOAL_POINT_SIZE.initial) * 2.4)
-  const byId = new Map(notes.map((note) => [note.id, note]))
-  const angles = new Map<string, number>()
-
-  for (let ring = 0; ring < rings.length; ring++) {
-    const inRing = notes.filter((note) => goalRingOf(note, rings) === ring)
-    const radius = goalRingRadius(edges, ring)
-    if (ring === 0) {
-      GOAL_RING_TAGS[0].forEach((tag, sector) => {
-        const cards = inRing.filter((note) => goalLevelOf(note, rings) === tag)
-        cards.forEach((note, k) => {
-          const slot = goalSectorStart(sector) + ((k + 1) / (cards.length + 1)) * SECTOR
-          const wanted = drag?.id === note.id ? drag.angle : (note.mapAngle ?? slot)
-          angles.set(note.id, clampGoalAngle(tag, wanted))
-        })
-      })
-      continue
-    }
-    const aboveAngles = (note: Note) =>
-      goalLinks(note, byId, rings)
-        .map((link) => angles.get(link))
-        .filter((angle): angle is number => angle !== undefined)
-    const loose = inRing.filter((note) => aboveAngles(note).length === 0)
-    const wanted = inRing.map((note) => {
-      const linked = aboveAngles(note)
-      const above =
-        linked.length > 0
-          ? Math.atan2(
-              linked.reduce((sum, angle) => sum + Math.sin(angle), 0),
-              linked.reduce((sum, angle) => sum + Math.cos(angle), 0),
-            )
-          : undefined
-      const slot = loose.indexOf(note)
-      const fallback = above ?? -Math.PI / 2 + (2 * Math.PI * (slot + 0.5)) / Math.max(1, loose.length)
-      return { note, angle: drag?.id === note.id ? drag.angle : (note.mapAngle ?? fallback) }
-    })
-    wanted.sort((a, b) => a.angle - b.angle)
-    const gap = Math.min(pointGap / radius, (2 * Math.PI) / Math.max(1, wanted.length))
-    wanted.forEach((entry, i) => {
-      if (drag?.id === entry.note.id) {
-        angles.set(entry.note.id, entry.angle)
-        return
-      }
-      const previous = i > 0 ? angles.get(wanted[i - 1].note.id)! : -Infinity
-      angles.set(entry.note.id, Math.max(entry.angle, previous + gap))
-    })
-  }
-
-  const points: GoalMapPoint[] = []
-  const at = new Map<string, GoalMapPoint>()
-  for (const note of notes) {
-    const ring = goalRingOf(note, rings)
-    const angle = angles.get(note.id)
-    if (ring < 0 || angle === undefined) continue
-    const radius = goalRingRadius(edges, ring)
-    const point = { id: note.id, ring, angle, x: center.x + radius * Math.cos(angle), y: center.y + radius * Math.sin(angle) }
-    points.push(point)
-    at.set(note.id, point)
-  }
-
-  const threads: GoalMapThread[] = []
-  for (const note of notes) {
-    const from = at.get(note.id)
-    if (!from) continue
-    for (const link of goalLinks(note, byId, rings)) {
-      const id = goalThreadId(note.id, link)
-      if (link === "mission") {
-        const dx = from.x - center.x
-        const dy = from.y - center.y
-        const scale = edges[0] / Math.hypot(dx, dy)
-        threads.push({ id, from: note.id, to: link, x1: from.x, y1: from.y, x2: center.x + dx * scale, y2: center.y + dy * scale })
-        continue
-      }
-      const to = at.get(link)
-      if (to) threads.push({ id, from: note.id, to: link, x1: from.x, y1: from.y, x2: to.x, y2: to.y })
-    }
-  }
-  return { points, threads }
-}
-
-/**
- * Spaces the points of every ring evenly along that ring, keeping their order.
- * The first ring spaces each level inside its own sector. Only the saved angle changes.
- */
-export function spaceGoalPoints(
-  notes: Note[],
-  scale: number,
-  pointSize?: number,
-  rings: GoalRing[] = BUILT_IN_RINGS,
-): Note[] {
-  const { points } = layoutGoalMap(notes, { x: 0, y: 0 }, { scale, pointSize, rings })
-  const angles = new Map<string, number>()
-  for (let ring = 1; ring < rings.length; ring++) {
-    const onRing = points.filter((point) => point.ring === ring).sort((a, b) => a.angle - b.angle)
-    onRing.forEach((point, i) => {
-      angles.set(point.id, goalAngle(onRing[0].angle + (2 * Math.PI * i) / onRing.length))
-    })
-  }
-  return notes.map((note) => {
-    const ring = goalRingOf(note, rings)
-    if (ring < 0) return note
-    if (ring === 0) return note.mapAngle == null ? note : { ...note, mapAngle: null }
-    const angle = angles.get(note.id)
-    return angle === undefined ? note : { ...note, mapAngle: angle }
-  })
 }
 
 export const GROUP_MIN_SIZE = { width: 260, height: 220 }
