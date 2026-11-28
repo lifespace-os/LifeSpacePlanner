@@ -11,6 +11,7 @@ import { useKanban } from "@/components/kanban/kanban-provider"
 import { useLanguage } from "@/components/language-provider"
 import { GraphErrorBoundary } from "@/components/whiteboard/graph-error-boundary"
 import { GraphSettingsPanel, useGraphSettings } from "@/components/whiteboard/graph-settings"
+import { graphColors, readableOn } from "@/lib/graph-contrast"
 import { draftOf, sameDraft } from "@/lib/kanban-data"
 import { columnLabel } from "@/lib/kanban-names"
 import {
@@ -72,8 +73,24 @@ const HIGHLIGHT_MS = 200
 const DIMMED = 0.2
 const HIGHLIGHT_LINK_WIDTH = 4.5
 const PARTICLES = 4
-/** Neighbours of the hovered node get this ring, the hovered node gets the theme accent. */
-const NEIGHBOUR_RING = "#e08a2e"
+const PARTICLE_WIDTH = 4
+const PARTICLE_GLOW = 10
+/** A ring is 2 px on screen at any zoom; the outline under it adds about half a pixel on each side. */
+const RING_WIDTH = 2
+const RING_OUTLINE_WIDTH = 3.5
+
+const readableCache = new Map<string, string>()
+/** Label color on a colored hub, remembered because the canvas asks for it on every frame. */
+const readableLabel = (fill: string | null, preferred: string) => {
+  const key = `${fill}|${preferred}`
+  let found = readableCache.get(key)
+  if (found === undefined) {
+    found = readableOn(fill, preferred)
+    if (readableCache.size > 200) readableCache.clear()
+    readableCache.set(key, found)
+  }
+  return found
+}
 
 const smooth = (value: number | undefined) => {
   const v = value ?? 0
@@ -97,30 +114,35 @@ const placed = new Map<string, { x: number; y: number }>()
 const EMPTY_GRAPH: LayerGraph = { nodes: [], links: [] }
 const EMPTY_LIVE: LiveGraph = { nodes: [], links: [] }
 
-type Palette = { ink: string; soft: string; board: string; accent: string }
+type Palette = { ink: string; soft: string; board: string; accent: string; link: string }
+
+const DEFAULT_PALETTE: Palette = { ink: "#23272b", soft: "#5f5b53", board: "#faf7f0", accent: "#2f6f5e", link: "#1f5b8c" }
 
 const readPalette = (): Palette => {
   const style = getComputedStyle(document.documentElement)
   const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
   return {
-    ink: read("--t-ink", "#23272b"),
-    soft: read("--t-ink-soft", "#5f5b53"),
-    board: read("--t-board", "#faf7f0"),
-    accent: read("--t-accent", "#2f6f5e"),
+    ink: read("--t-ink", DEFAULT_PALETTE.ink),
+    soft: read("--t-ink-soft", DEFAULT_PALETTE.soft),
+    board: read("--t-board", DEFAULT_PALETTE.board),
+    accent: read("--t-accent", DEFAULT_PALETTE.accent),
+    link: read("--t-link", DEFAULT_PALETTE.link),
   }
 }
 
+const samePalette = (a: Palette, b: Palette) =>
+  a.ink === b.ink && a.soft === b.soft && a.board === b.board && a.accent === b.accent && a.link === b.link
+
 /** The theme colors as the canvas needs them, read again when the theme changes. */
 function usePalette(): Palette {
-  const [palette, setPalette] = useState<Palette>(() => ({
-    ink: "#23272b",
-    soft: "#5f5b53",
-    board: "#faf7f0",
-    accent: "#2f6f5e",
-  }))
+  const [palette, setPalette] = useState<Palette>(DEFAULT_PALETTE)
   useEffect(() => {
-    setPalette(readPalette())
-    const observer = new MutationObserver(() => setPalette(readPalette()))
+    const update = () => {
+      const next = readPalette()
+      setPalette((current) => (samePalette(current, next) ? current : next))
+    }
+    update()
+    const observer = new MutationObserver(update)
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["data-theme", "data-mode", "class", "style"],
@@ -168,6 +190,7 @@ export function TagGraphView() {
 function TagGraphCanvas() {
   const { t } = useLanguage()
   const palette = usePalette()
+  const colors = useMemo(() => graphColors(palette), [palette])
   const { cards: localCards, columnsByBoard, openId, openCard, closeCard, drafts, editDraft, revertDraft, saveDraft } =
     useKanban()
   const { settings, update, loaded } = useGraphSettings()
@@ -258,6 +281,11 @@ function TagGraphCanvas() {
     window.clearTimeout(timers.current.pulse)
     timers.current.pulse = window.setTimeout(() => setAnimating(false), ms)
   }, [])
+
+  // A new theme only changes colors: repaint the settled graph, leave the simulation alone.
+  useEffect(() => {
+    pulse(200)
+  }, [colors, pulse])
 
   /**
    * The library restarts its simulation hot when the data changes; a quick decay brings that down to a nudge.
@@ -515,7 +543,15 @@ function TagGraphCanvas() {
       const base = fade * (1 - dimRef.current.value * (1 - glow) * (1 - DIMMED)) * (outOfSphere ? 0.25 : 1)
       const hovered = node.hlRole === "hover" && glow > 0.5
       const named = node.id === labelRef.current
-      const ringColor = node.hlRole === "hover" ? palette.accent : NEIGHBOUR_RING
+      const ringColor = node.hlRole === "hover" ? colors.hot : colors.warm
+      const strokeRing = () => {
+        context.lineWidth = RING_OUTLINE_WIDTH / scale
+        context.strokeStyle = colors.ringOutline
+        context.stroke()
+        context.lineWidth = RING_WIDTH / scale
+        context.strokeStyle = ringColor
+        context.stroke()
+      }
 
       if (node.kind === "tag") {
         const halfWidth = hubHalfWidth(node.title)
@@ -524,23 +560,21 @@ function TagGraphCanvas() {
           const pad = 4 + 2 / scale
           pillPath(context, node.x - halfWidth - pad, node.y - halfHeight - pad, (halfWidth + pad) * 2, (halfHeight + pad) * 2)
           context.globalAlpha = fade * glow
-          context.lineWidth = Math.max(1.5, 2.5 / scale)
-          context.strokeStyle = ringColor
-          context.stroke()
+          strokeRing()
         }
         pillPath(context, node.x - halfWidth, node.y - halfHeight, halfWidth * 2, halfHeight * 2)
         context.globalAlpha = base
         context.fillStyle = node.color ?? palette.soft
         context.fill()
         context.lineWidth = (hovered ? 2.5 : 1.2) / Math.min(scale, 1.5)
-        context.strokeStyle = hovered ? palette.accent : palette.ink
-        if (!hovered) context.globalAlpha = base * 0.5
+        context.strokeStyle = hovered ? colors.hot : colors.edge
+        if (!hovered) context.globalAlpha = base * 0.8
         context.stroke()
         context.globalAlpha = base
         context.font = "600 11px ui-sans-serif, system-ui, sans-serif"
         context.textAlign = "center"
         context.textBaseline = "middle"
-        context.fillStyle = palette.ink
+        context.fillStyle = readableLabel(node.color ?? palette.soft, colors.text)
         context.fillText(hubLabel(node.title), node.x, node.y + 0.5)
         context.globalAlpha = 1
         return
@@ -551,9 +585,7 @@ function TagGraphCanvas() {
         context.globalAlpha = fade * glow
         context.beginPath()
         context.arc(node.x, node.y, radius * 1.4, 0, 2 * Math.PI)
-        context.lineWidth = Math.max(1.5, 2.5 / scale)
-        context.strokeStyle = ringColor
-        context.stroke()
+        strokeRing()
       }
       context.globalAlpha = base
       context.beginPath()
@@ -561,8 +593,8 @@ function TagGraphCanvas() {
       context.fillStyle = nodeFill(node)
       context.fill()
       context.lineWidth = (hovered ? 2.5 : 1) / scale
-      context.strokeStyle = hovered ? palette.accent : palette.ink
-      if (!hovered) context.globalAlpha = base * 0.35
+      context.strokeStyle = hovered ? colors.hot : colors.edge
+      if (!hovered) context.globalAlpha = base * 0.6
       context.stroke()
       context.globalAlpha = base
 
@@ -578,12 +610,12 @@ function TagGraphCanvas() {
         context.globalAlpha = base * 0.8
         context.fillRect(node.x - width / 2 - 2 / scale, top - 1 / scale, width + 4 / scale, fontSize + 2 / scale)
         context.globalAlpha = base
-        context.fillStyle = palette.ink
+        context.fillStyle = colors.text
         context.fillText(text, node.x, top)
       }
       context.globalAlpha = 1
     },
-    [palette, sizeByDegree, nodeFill, focusedSphere],
+    [palette, colors, sizeByDegree, nodeFill, focusedSphere],
   )
 
   const paintHitArea = useCallback(
@@ -605,10 +637,10 @@ function TagGraphCanvas() {
 
   const linkTables = useMemo(
     () => ({
-      rest: alphaSteps(palette.soft, 0.45),
-      lit: alphaSteps(palette.accent, 0.9),
+      rest: alphaSteps(colors.link, colors.linkAlpha),
+      lit: alphaSteps(colors.hot, 1),
     }),
-    [palette],
+    [colors],
   )
   const linkColor = useCallback(
     (link: LinkObject<FlatNode, FlatLink>) => {
@@ -624,6 +656,50 @@ function TagGraphCanvas() {
     const base = linkWidth(link.shared)
     return base + Math.max(0, HIGHLIGHT_LINK_WIDTH - base) * smooth(link.hl)
   }, [])
+
+  /** On a mid-tone board each link gets a faint stroke in the board color under it, so it stays visible. */
+  const paintHalos = useCallback(
+    (context: CanvasRenderingContext2D, scale: number) => {
+      if (!colors.halo) return
+      const now = Date.now()
+      context.save()
+      context.strokeStyle = colors.halo
+      for (const link of liveRef.current.links) {
+        const { source, target } = link
+        if (typeof source !== "object" || typeof target !== "object") continue
+        if (source.x === undefined || source.y === undefined || target.x === undefined || target.y === undefined) continue
+        const fade = fadeOf(link, now)
+        if (fade <= 0) continue
+        const glow = smooth(link.hl)
+        const keep = 1 - dimRef.current.value * (1 - glow) * (1 - DIMMED)
+        context.globalAlpha = colors.haloAlpha * fade * keep
+        context.lineWidth = (linkThickness(link) + 2) / scale
+        context.beginPath()
+        context.moveTo(source.x, source.y)
+        context.lineTo(target.x, target.y)
+        context.stroke()
+      }
+      context.restore()
+    },
+    [colors, linkThickness],
+  )
+
+  const paintParticle = useCallback(
+    (x: number, y: number, _link: LinkObject<FlatNode, FlatLink>, context: CanvasRenderingContext2D, scale: number) => {
+      const radius = PARTICLE_WIDTH / 2 / Math.sqrt(scale)
+      context.beginPath()
+      context.arc(x, y, radius, 0, 2 * Math.PI)
+      context.shadowColor = colors.hot
+      context.shadowBlur = PARTICLE_GLOW
+      context.fillStyle = colors.hot
+      context.fill()
+      context.shadowBlur = 0
+      context.lineWidth = 0.75 / scale
+      context.strokeStyle = colors.ringOutline
+      context.stroke()
+    },
+    [colors],
+  )
 
   // The library creates a link's particles only when this accessor is replaced, so it changes with every hover.
   const particleCount = useMemo(
@@ -655,15 +731,15 @@ function TagGraphCanvas() {
       context.fillStyle = palette.board
       context.fill()
       context.lineWidth = 1 / scale
-      context.strokeStyle = palette.soft
+      context.strokeStyle = colors.edge
       context.stroke()
       context.textAlign = "center"
       context.textBaseline = "middle"
-      context.fillStyle = palette.ink
+      context.fillStyle = colors.text
       context.fillText(text, x, y + 0.5 / scale)
       context.globalAlpha = 1
     },
-    [settings.showShared, settings.mode, palette],
+    [settings.showShared, settings.mode, palette, colors],
   )
 
   const cardCount = layerGraph.nodes.filter((node) => node.kind === "card").length
@@ -693,9 +769,11 @@ function TagGraphCanvas() {
               linkWidth={linkThickness}
               linkHoverPrecision={6}
               linkDirectionalParticles={particleCount}
-              linkDirectionalParticleWidth={4}
+              linkDirectionalParticleWidth={PARTICLE_WIDTH}
               linkDirectionalParticleSpeed={0.008}
-              linkDirectionalParticleColor={() => palette.accent}
+              linkDirectionalParticleColor={() => colors.hot}
+              linkDirectionalParticleCanvasObject={paintParticle}
+              onRenderFramePre={paintHalos}
               linkCanvasObject={paintLinkLabel}
               linkCanvasObjectMode={() => "after"}
               minZoom={0.1}
