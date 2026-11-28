@@ -8,6 +8,8 @@ import { useMission } from "@/components/mission-provider"
 import { CardEditor } from "@/components/kanban/card-editor"
 import { useKanban } from "@/components/kanban/kanban-provider"
 import { AddCardFab, useAddButtonHidden, type AddResult } from "@/components/kanban/add-card-fab"
+import { GraphViewToggle, useBoardView } from "@/components/kanban/graph-view-toggle"
+import { TagGraphView } from "@/components/kanban/tag-graph-view"
 import { planQuickAdd } from "@/lib/quick-add"
 import { MoveTo } from "@/components/mobile/move-to"
 import { useCardDrag, type DropResult } from "@/components/mobile/use-card-drag"
@@ -43,6 +45,8 @@ export function MobileKanban() {
   const [addHidden, setAddHidden] = useAddButtonHidden()
   const backlogColumn = columns.find((column) => column.id === "backlog")
   const fabShown = boardId === "day"
+  const [view, setView] = useBoardView()
+  const graphCards = useMemo(() => cards.filter((card) => !card.inResults), [cards])
 
   const addToBacklog = backlogColumn
     ? (title: string): AddResult => {
@@ -202,12 +206,14 @@ export function MobileKanban() {
         </div>
       </header>
 
+      {view === "graph" ? (
+        <TagGraphView cards={graphCards} onOpen={openCard} />
+      ) : (
       <section
         aria-label={columnLabel(t, active)}
         data-drop-column={active.id}
         className={clsx(
-          "min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-4 pt-4 transition-colors duration-150 motion-reduce:transition-none",
-          fabShown && !addHidden ? "pb-24" : "pb-4",
+          "min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-4 pt-4 pb-24 transition-colors duration-150 motion-reduce:transition-none",
           overColumn === active.id && "bg-accent-soft/60 ring-2 ring-inset ring-accent",
         )}
         onTouchStart={(event) => {
@@ -269,7 +275,9 @@ export function MobileKanban() {
           </ul>
         )}
       </section>
+      )}
 
+      <GraphViewToggle view={view} onChange={setView} />
       {fabShown && <AddCardFab hidden={addHidden} onHiddenChange={setAddHidden} onAddToBacklog={addToBacklog} />}
 
       {openCardData && (
