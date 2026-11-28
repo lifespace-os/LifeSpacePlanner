@@ -4,9 +4,11 @@ import { memo, useRef, useState } from "react"
 import clsx from "clsx"
 import { ImageViewer } from "@/components/image-viewer"
 import { useLanguage } from "@/components/language-provider"
-import { CARD_MIN_HEIGHT, CARD_WIDTH } from "@/lib/board-data"
+import { ResizeHandle } from "@/components/vision/resize-handle"
+import { useMoveGesture, useResizeGesture } from "@/components/vision/use-item-gesture"
+import { CARD_MIN_HEIGHT } from "@/lib/board-data"
 import { mediaUrl } from "@/lib/media"
-import type { VisionItem } from "@/lib/vision"
+import { CARD_MAX_WIDTH, CARD_MIN_WIDTH, VISION_CARD_WIDTH, type VisionItem, type VisionRef } from "@/lib/vision"
 
 /** What a card shows here. It is read from the card each time and never stored on the board. */
 export type TileFace = {
@@ -24,12 +26,17 @@ type Props = {
   face: TileFace
   z: number
   zoom: number
-  onMove: (id: string, x: number, y: number) => void
-  onFront: (id: string) => void
+  selected: boolean
+  onSelect: (ref: VisionRef) => void
+  onMove: (ref: VisionRef, x: number, y: number) => void
+  onResize: (ref: VisionRef, width: number) => void
+  onLayer: (ref: VisionRef, where: "front" | "back") => void
+  onRemove: (ref: VisionRef) => void
   onWords: (cardId: string, kind: TileFace["kind"], words: string) => void
 }
 
-type Gesture = { pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean }
+/** The picture area of a tile at its usual width. It grows and shrinks with the tile. */
+const IMAGE_AREA = { width: 180, height: 110 }
 
 const KEY_STEP = 10
 const ARROWS: Record<string, [number, number]> = {
@@ -39,58 +46,55 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 }
 
-export const VisionTile = memo(function VisionTile({ item, face, z, zoom, onMove, onFront, onWords }: Props) {
+export const VisionTile = memo(function VisionTile({
+  item,
+  face,
+  z,
+  zoom,
+  selected,
+  onSelect,
+  onMove,
+  onResize,
+  onLayer,
+  onRemove,
+  onWords,
+}: Props) {
   const { t } = useLanguage()
-  const gesture = useRef<Gesture | null>(null)
-  const [preview, setPreview] = useState<{ x: number; y: number } | null>(null)
   const [editing, setEditing] = useState(false)
   const [viewing, setViewing] = useState(false)
 
   const isTask = face.kind === "task"
-  const spot = preview ?? item
+  const base = isTask ? VISION_CARD_WIDTH.task : VISION_CARD_WIDTH.note
+  const ref: VisionRef = { kind: "card", id: item.id }
   const label = face.words.trim() || t("search.blankCard")
-  const dragging = preview !== null
 
-  function begin(event: React.PointerEvent<HTMLElement>) {
-    if (event.button !== 0 || editing) return
-    if ((event.target as HTMLElement).closest("textarea, [data-card-image]")) return
-    event.stopPropagation()
-    onFront(item.id)
-    gesture.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      originX: item.x,
-      originY: item.y,
-      moved: false,
-    }
-  }
+  const mover = useMoveGesture({
+    x: item.x,
+    y: item.y,
+    zoom,
+    onStart: () => onSelect(ref),
+    onCommit: (x, y) => onMove(ref, x, y),
+  })
+  const sizer = useResizeGesture({
+    width: item.width ?? base,
+    zoom,
+    min: CARD_MIN_WIDTH,
+    max: CARD_MAX_WIDTH,
+    onCommit: (width) => onResize(ref, width),
+  })
 
-  function move(event: React.PointerEvent<HTMLElement>) {
-    const state = gesture.current
-    if (!state || state.pointerId !== event.pointerId) return
-    const dx = event.clientX - state.startX
-    const dy = event.clientY - state.startY
-    if (!state.moved) {
-      if (Math.hypot(dx, dy) < 4) return
-      state.moved = true
-      event.currentTarget.setPointerCapture(event.pointerId)
-    }
-    setPreview({ x: state.originX + dx / zoom, y: state.originY + dy / zoom })
-  }
+  const width = sizer.width
+  const scale = width / base
+  const dragging = mover.dragging || sizer.resizing
 
-  function end(event: React.PointerEvent<HTMLElement>) {
-    const state = gesture.current
-    if (!state || state.pointerId !== event.pointerId) return
-    gesture.current = null
-    if (state.moved && event.type === "pointerup") {
-      onMove(
-        item.id,
-        state.originX + (event.clientX - state.startX) / zoom,
-        state.originY + (event.clientY - state.startY) / zoom,
-      )
+  function pointerDown(event: React.PointerEvent<HTMLElement>) {
+    if (editing) return
+    if ((event.target as HTMLElement).closest("textarea, [data-card-image]")) {
+      event.stopPropagation()
+      onSelect(ref)
+      return
     }
-    setPreview(null)
+    mover.handlers.onPointerDown(event)
   }
 
   function keyDown(event: React.KeyboardEvent<HTMLElement>) {
@@ -101,10 +105,23 @@ export const VisionTile = memo(function VisionTile({ item, face, z, zoom, onMove
       return
     }
     const arrow = ARROWS[event.key]
-    if (!arrow) return
-    event.preventDefault()
-    onFront(item.id)
-    onMove(item.id, item.x + arrow[0] * KEY_STEP, item.y + arrow[1] * KEY_STEP)
+    if (arrow) {
+      event.preventDefault()
+      onSelect(ref)
+      onMove(ref, item.x + arrow[0] * KEY_STEP, item.y + arrow[1] * KEY_STEP)
+      return
+    }
+    if (event.key === "+" || event.key === "=" || event.key === "-") {
+      event.preventDefault()
+      onSelect(ref)
+      onResize(ref, width * (event.key === "-" ? 0.9 : 1.1))
+    } else if (event.key === "]" || event.key === "[") {
+      event.preventDefault()
+      onLayer(ref, event.key === "]" ? "front" : "back")
+    } else if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault()
+      onRemove(ref)
+    }
   }
 
   return (
@@ -113,26 +130,29 @@ export const VisionTile = memo(function VisionTile({ item, face, z, zoom, onMove
       tabIndex={0}
       aria-label={t("vision.tile", { title: label })}
       aria-describedby="vision-help"
-      onPointerDown={begin}
-      onPointerMove={move}
-      onPointerUp={end}
-      onPointerCancel={end}
+      onPointerDown={pointerDown}
+      onPointerMove={mover.handlers.onPointerMove}
+      onPointerUp={mover.handlers.onPointerUp}
+      onPointerCancel={mover.handlers.onPointerCancel}
       onKeyDown={keyDown}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget) onSelect(ref)
+      }}
       style={{
-        left: spot.x,
-        top: spot.y,
-        width: isTask ? CARD_WIDTH + 28 : CARD_WIDTH,
-        minHeight: CARD_MIN_HEIGHT,
-        zIndex: dragging || editing ? 9999 : z,
-        transform: dragging ? "scale(1.04)" : undefined,
+        left: mover.spot.x,
+        top: mover.spot.y,
+        width,
+        minHeight: CARD_MIN_HEIGHT * scale,
+        zIndex: dragging || editing ? 999999 : z,
+        transform: mover.dragging ? "scale(1.04)" : undefined,
         backgroundColor: isTask ? undefined : face.fill,
         borderBottomColor: isTask ? undefined : face.edge,
       }}
       className={clsx(
         "absolute flex touch-none flex-col outline-none select-none",
-        "transition-[transform,box-shadow] duration-150",
-        "focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-board",
-        editing ? "cursor-text" : dragging ? "cursor-grabbing" : "cursor-grab",
+        "transition-[box-shadow] duration-150",
+        selected && "ring-2 ring-accent ring-offset-2 ring-offset-board",
+        editing ? "cursor-text" : mover.dragging ? "cursor-grabbing" : "cursor-grab",
         isTask ? "rounded-md border border-line border-t-4 border-t-accent bg-card" : "rounded-sm border-b-2",
         !isTask && (face.dark ? "text-paper-light" : "text-paper-ink"),
         dragging || editing
@@ -142,7 +162,8 @@ export const VisionTile = memo(function VisionTile({ item, face, z, zoom, onMove
     >
       <div
         data-card-image=""
-        className="mx-auto mt-2 h-[110px] w-[180px] shrink-0 overflow-hidden rounded-sm bg-ink/10"
+        style={{ width: IMAGE_AREA.width * scale, height: IMAGE_AREA.height * scale, marginTop: 8 * scale }}
+        className="mx-auto shrink-0 overflow-hidden rounded-sm bg-ink/10"
       >
         <button
           type="button"
@@ -185,6 +206,7 @@ export const VisionTile = memo(function VisionTile({ item, face, z, zoom, onMove
         </p>
       )}
 
+      {selected && !editing ? <ResizeHandle zoom={zoom} label={t("vision.resize")} handlers={sizer.handlers} /> : null}
       {viewing ? <ImageViewer id={face.image} onClose={() => setViewing(false)} /> : null}
     </article>
   )

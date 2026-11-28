@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import clsx from "clsx"
 import { Check } from "lucide-react"
+import { useGoals } from "@/components/goals-provider"
 import { useKanban } from "@/components/kanban/kanban-provider"
 import { useLanguage } from "@/components/language-provider"
 import { moveStatus } from "@/lib/kanban-move"
@@ -12,11 +13,12 @@ import { newId } from "@/lib/workspace"
 
 export function TodoScreen() {
   const { cards, columnsByBoard, setCards } = useKanban()
+  const { notes } = useGoals()
   const { t, locale } = useLanguage()
   const [status, setStatus] = useState("")
   const today = todayIso()
 
-  const { open, done } = useMemo(() => dailyTasks(cards, columnsByBoard, today), [cards, columnsByBoard, today])
+  const { open, done } = useMemo(() => dailyTasks(cards, columnsByBoard, notes, today), [cards, columnsByBoard, notes, today])
   const heading = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" }).format(
     new Date(`${today}T12:00:00`),
   )
@@ -24,12 +26,12 @@ export function TodoScreen() {
   const toggle = (task: DailyTask) => {
     const result = toggleDaily(cards, columnsByBoard, task, today, () => newId("card"))
     if (result.kind === "full") {
-      setStatus(moveStatus(t, result.plan, task.card.title))
+      setStatus(moveStatus(t, result.plan, task.title))
       return
     }
     if (result.kind === "none") return
     setCards(result.cards)
-    setStatus(t(task.done ? "todo.reopened" : "todo.finished", { title: task.card.title }))
+    setStatus(t(task.done ? "todo.reopened" : "todo.finished", { title: task.title }))
   }
 
   return (
@@ -84,34 +86,40 @@ function TaskSection({
       ) : (
         <ul className="flex flex-col gap-2">
           {tasks.map((task) => {
-            const { card, done } = task
+            const { done } = task
+            const onWhiteboard = task.source === "note"
             return (
               <li key={task.id} className="flex items-start gap-3 rounded-xl border border-line bg-card px-4 py-3">
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={done}
-                  aria-label={t(done ? "todo.untick" : "todo.tick", { title: card.title })}
-                  onClick={() => onToggle(task)}
-                  className={clsx(
-                    "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent",
-                    done ? "border-accent bg-accent text-board" : "border-line hover:border-accent",
-                  )}
-                >
-                  {done && <Check aria-hidden="true" className="size-4" />}
-                </button>
+                {onWhiteboard ? (
+                  <span aria-hidden="true" className="mt-0.5 size-6 shrink-0 rounded-full border border-dashed border-line" />
+                ) : (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={done}
+                    aria-label={t(done ? "todo.untick" : "todo.tick", { title: task.title })}
+                    onClick={() => onToggle(task)}
+                    className={clsx(
+                      "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent",
+                      done ? "border-accent bg-accent text-board" : "border-line hover:border-accent",
+                    )}
+                  >
+                    {done && <Check aria-hidden="true" className="size-4" />}
+                  </button>
+                )}
                 <div className="min-w-0 flex-1">
                   <p className={clsx("text-pretty text-base font-medium leading-snug", done ? "text-ink-soft line-through" : "text-ink")}>
-                    {card.title}
+                    {task.title}
                   </p>
-                  {card.startTime && (
+                  {onWhiteboard && <p className="mt-1 text-sm text-ink-soft">{t("todo.onWhiteboard")}</p>}
+                  {task.startTime && (
                     <p className="mt-1 text-sm text-ink-soft">
-                      <time>{card.endTime ? `${card.startTime}\u2013${card.endTime}` : card.startTime}</time>
+                      <time>{task.endTime ? `${task.startTime}\u2013${task.endTime}` : task.startTime}</time>
                     </p>
                   )}
-                  {card.hashtags && card.hashtags.length > 0 && (
+                  {task.hashtags.length > 0 && (
                     <ul className="mt-2 flex flex-wrap gap-1.5">
-                      {card.hashtags.map((tag) => (
+                      {task.hashtags.map((tag) => (
                         <li key={tag} className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent">
                           #{tag}
                         </li>

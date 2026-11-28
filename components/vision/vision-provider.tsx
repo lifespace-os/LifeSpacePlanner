@@ -4,16 +4,42 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useGoals } from "@/components/goals-provider"
 import { useKanban } from "@/components/kanban/kanban-provider"
 import { useWorkspace, useWorkspaceSlice } from "@/components/workspace-provider"
-import { followCard, nextSpot, pruneVision, qualifiesForVision, trimVision, type VisionItem } from "@/lib/vision"
+import {
+  addImage,
+  followCard,
+  moveEntry,
+  placeMissing,
+  pruneVision,
+  qualifiesForVision,
+  removeEntry,
+  reorderLayer,
+  resizeEntry,
+  restoreCard,
+  trimImages,
+  trimVision,
+  type NewVisionImage,
+  type VisionBoard,
+  type VisionImage,
+  type VisionItem,
+  type VisionRef,
+} from "@/lib/vision"
 import { liveCardIds, newId } from "@/lib/workspace"
 
 type VisionState = {
-  /** Every saved place, including those of cards that do not qualify right now. */
+  /** Every saved place of a card, including those of cards that do not qualify or are hidden right now. */
   items: VisionItem[]
+  /** The free pictures. They are not cards, so no other screen sees them. */
+  images: VisionImage[]
   /** The ids of the cards that belong on the board now: they have an image and #dream or #want. */
   qualifying: Set<string>
-  move: (id: string, x: number, y: number) => void
-  bringToFront: (id: string) => void
+  move: (ref: VisionRef, x: number, y: number) => void
+  resize: (ref: VisionRef, width: number) => void
+  layer: (ref: VisionRef, where: "front" | "back") => void
+  /** Deletes a free picture, or hides a card. A card is never deleted from here. */
+  remove: (ref: VisionRef) => void
+  restore: (itemId: string) => void
+  /** Adds one free picture, centred on a point of the board. `index` shifts each of several added together. */
+  addImage: (spec: Omit<NewVisionImage, "id">, center: { x: number; y: number }, index?: number) => void
   /** Called when a card is deleted for good, so no place is left pointing at nothing. */
   removeCard: (cardId: string) => void
   /** Called when a card and a task are turned into each other, so the place follows the card. */
@@ -23,16 +49,23 @@ type VisionState = {
 const VisionContext = createContext<VisionState | null>(null)
 
 /**
- * Holds the saved places of the Vision board above the pages. Which cards show is not stored: a card shows when it
- * exists, has an image, and has #dream or #want. Only its place is saved, apart from the Whiteboard and the Kanban.
+ * Holds the Vision board above the pages. Which cards show is not stored: a card shows when it exists, has an image,
+ * and has #dream or #want. Only its place is saved, apart from the Whiteboard and the Kanban. The free pictures are
+ * saved here too, in the person's workspace, so they follow the person to every device.
  */
 export function VisionProvider({ children }: { children: React.ReactNode }) {
   const { doc } = useWorkspace()
   const { notes } = useGoals()
   const { cards } = useKanban()
-  const [items, setItems] = useState<VisionItem[]>(() => trimVision(pruneVision(doc.vision ?? [], liveCardIds(doc))))
-  const saved = useMemo(() => (items.length > 0 ? items : undefined), [items])
-  useWorkspaceSlice("vision", saved)
+  const [board, setBoard] = useState<VisionBoard>(() => ({
+    items: trimVision(pruneVision(doc.vision ?? [], liveCardIds(doc))),
+    images: trimImages(doc.visionImages ?? []),
+  }))
+  const { items, images } = board
+  const savedItems = useMemo(() => (items.length > 0 ? items : undefined), [items])
+  const savedImages = useMemo(() => (images.length > 0 ? images : undefined), [images])
+  useWorkspaceSlice("vision", savedItems)
+  useWorkspaceSlice("visionImages", savedImages)
 
   const qualifyingList = useMemo(
     () => [
@@ -45,45 +78,56 @@ export function VisionProvider({ children }: { children: React.ReactNode }) {
   const qualifying = useMemo(() => new Set(qualifyingList), [qualifyingList])
 
   useEffect(() => {
-    setItems((previous) => {
-      const placed = new Set(previous.map((item) => item.cardId))
-      const missing = qualifyingList.filter((id) => !placed.has(id))
-      if (missing.length === 0) return previous
-      const next = [...previous]
-      for (const cardId of missing) next.push({ id: newId("vision"), cardId, ...nextSpot(next) })
-      return next
-    })
+    setBoard((previous) => placeMissing(previous, qualifyingList, () => newId("vision")))
     // The key stands for the list; the list itself changes identity on every card edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qualifyingKey])
 
-  const move = useCallback((id: string, x: number, y: number) => {
-    setItems((previous) =>
-      previous.map((item) => (item.id === id ? { ...item, x: Math.round(x), y: Math.round(y) } : item)),
-    )
-  }, [])
+  const move = useCallback((ref: VisionRef, x: number, y: number) => setBoard((previous) => moveEntry(previous, ref, x, y)), [])
+  const resize = useCallback((ref: VisionRef, width: number) => setBoard((previous) => resizeEntry(previous, ref, width)), [])
+  const layer = useCallback(
+    (ref: VisionRef, where: "front" | "back") => setBoard((previous) => reorderLayer(previous, ref, where)),
+    [],
+  )
+  const remove = useCallback((ref: VisionRef) => setBoard((previous) => removeEntry(previous, ref)), [])
+  const restore = useCallback((itemId: string) => setBoard((previous) => restoreCard(previous, itemId)), [])
 
-  const bringToFront = useCallback((id: string) => {
-    setItems((previous) => {
-      const index = previous.findIndex((item) => item.id === id)
-      if (index < 0 || index === previous.length - 1) return previous
-      return [...previous.slice(0, index), ...previous.slice(index + 1), previous[index]]
-    })
-  }, [])
+  const add = useCallback(
+    (spec: Omit<NewVisionImage, "id">, center: { x: number; y: number }, index = 0) =>
+      setBoard((previous) => addImage(previous, { ...spec, id: newId("vision-image") }, center, index)),
+    [],
+  )
 
   const removeCard = useCallback((cardId: string) => {
-    setItems((previous) =>
-      previous.some((item) => item.cardId === cardId) ? previous.filter((item) => item.cardId !== cardId) : previous,
+    setBoard((previous) =>
+      previous.items.some((item) => item.cardId === cardId)
+        ? { ...previous, items: previous.items.filter((item) => item.cardId !== cardId) }
+        : previous,
     )
   }, [])
 
   const follow = useCallback((fromId: string, toId: string) => {
-    setItems((previous) => followCard(previous, fromId, toId))
+    setBoard((previous) => {
+      const next = followCard(previous.items, fromId, toId)
+      return next === previous.items ? previous : { ...previous, items: next }
+    })
   }, [])
 
   const value = useMemo<VisionState>(
-    () => ({ items, qualifying, move, bringToFront, removeCard, followCard: follow }),
-    [items, qualifying, move, bringToFront, removeCard, follow],
+    () => ({
+      items,
+      images,
+      qualifying,
+      move,
+      resize,
+      layer,
+      remove,
+      restore,
+      addImage: add,
+      removeCard,
+      followCard: follow,
+    }),
+    [items, images, qualifying, move, resize, layer, remove, restore, add, removeCard, follow],
   )
 
   return <VisionContext.Provider value={value}>{children}</VisionContext.Provider>

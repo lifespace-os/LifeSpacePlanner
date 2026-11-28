@@ -37,7 +37,7 @@ import { isMediaId } from "@/lib/media"
 import { isWebLinkList } from "@/lib/web-links"
 import { archivedTasks, isArchiveList, isTrashList, trashedNotes, type ArchivedTask, type StoredTrashItem } from "@/lib/trash"
 import { isViewHref, type ViewHref } from "@/lib/views"
-import { isVisionList, pruneVision, type VisionItem } from "@/lib/vision"
+import { isVisionImageList, isVisionList, pruneVision, type VisionImage, type VisionItem } from "@/lib/vision"
 
 /** One address for the workspace. A later server can answer the same path. */
 export const WORKSPACE_URL = "/api/workspace"
@@ -98,10 +98,13 @@ export type WorkspaceDoc = {
   archive?: ArchivedTask[]
   /** The cards placed on the Vision board. Absent means the board is empty. */
   vision?: VisionItem[]
+  /** The free pictures on the Vision board. They are not cards. Absent means there are none. */
+  visionImages?: VisionImage[]
 }
 
 export type WorkspaceSliceKey =
   | "vision"
+  | "visionImages"
   | "trash"
   | "archive"
   | "missionText"
@@ -178,6 +181,7 @@ export function parseWorkspace(value: unknown): { ok: true; doc: WorkspaceDoc } 
   if (value.trash !== undefined && !isTrashList(value.trash, isNote, isCard)) return fail("The trash in the file is not valid.")
   if (value.archive !== undefined && !isArchiveList(value.archive, isCard)) return fail("The archived tasks in the file are not valid.")
   if (value.vision !== undefined && !isVisionList(value.vision)) return fail("The Vision board in the file is not valid.")
+  if (value.visionImages !== undefined && !isVisionImageList(value.visionImages)) return fail("The Vision board pictures in the file are not valid.")
   const doc = value as WorkspaceDoc
   const columnsByBoard = normalizeColumnLimits(doc.kanban.columnsByBoard)
   if (columnsByBoard === doc.kanban.columnsByBoard) return { ok: true, doc }
