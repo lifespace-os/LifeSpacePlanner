@@ -4,7 +4,15 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Reac
 import clsx from "clsx"
 import { ChevronLeft, ChevronRight, Scan, SlidersHorizontal, X } from "lucide-react"
 import { useLanguage } from "@/components/language-provider"
-import type { GraphMode, SphereLegendEntry } from "@/lib/tag-graph"
+import {
+  GRAPH_FILTERS,
+  KAIZEN_GROUP_IDS,
+  KAIZEN_TAG_GROUPS,
+  type GraphFilterId,
+  type GraphMode,
+  type KaizenGroupId,
+  type SphereLegendEntry,
+} from "@/lib/tag-graph"
 
 /** What colors a card node: the first tag, the column the card sits in, or its life sphere. */
 export type NodeColorMode = "default" | "column" | "sphere"
@@ -12,6 +20,12 @@ export type NodeColorMode = "default" | "column" | "sphere"
 export type GraphSettings = {
   kaizen: boolean
   auxiliary: boolean
+  /** Show the high-frequency base tags (want, must, need, task). */
+  service: boolean
+  /** Which Kaizen tag groups are on. */
+  groups: Record<KaizenGroupId, boolean>
+  /** Default filters; a card is shown when it passes any chosen one. Empty means all. */
+  filters: GraphFilterId[]
   mode: GraphMode
   showShared: boolean
   nodeColor: NodeColorMode
@@ -20,11 +34,17 @@ export type GraphSettings = {
   collapsed: boolean
 }
 
-type FlagKey = "kaizen" | "auxiliary" | "showShared" | "sizeByDegree" | "hoverHighlight" | "collapsed"
+type FlagKey = "kaizen" | "auxiliary" | "service" | "showShared" | "sizeByDegree" | "hoverHighlight" | "collapsed"
+
+const allGroups = (on: boolean): Record<KaizenGroupId, boolean> =>
+  Object.fromEntries(KAIZEN_GROUP_IDS.map((id) => [id, on])) as Record<KaizenGroupId, boolean>
 
 const DEFAULTS: GraphSettings = {
   kaizen: true,
   auxiliary: false,
+  service: false,
+  groups: allGroups(true),
+  filters: [],
   mode: "hub",
   showShared: true,
   nodeColor: "default",
@@ -45,9 +65,20 @@ function sanitize(raw: unknown): GraphSettings {
       : value.colorByColumn === true
         ? "column"
         : "default"
+  const savedGroups = (value.groups && typeof value.groups === "object" ? value.groups : {}) as Record<string, unknown>
+  const groups = Object.fromEntries(
+    KAIZEN_GROUP_IDS.map((id) => [id, typeof savedGroups[id] === "boolean" ? savedGroups[id] : true]),
+  ) as Record<KaizenGroupId, boolean>
+  const filterIds = new Set<string>(GRAPH_FILTERS.map((filter) => filter.id))
+  const filters = Array.isArray(value.filters)
+    ? (value.filters.filter((id): id is GraphFilterId => typeof id === "string" && filterIds.has(id)) as GraphFilterId[])
+    : []
   return {
     kaizen: flag("kaizen"),
     auxiliary: flag("auxiliary"),
+    service: flag("service"),
+    groups,
+    filters,
     mode: value.mode === "direct" ? "direct" : "hub",
     showShared: flag("showShared"),
     nodeColor,
@@ -96,6 +127,8 @@ type PanelProps = {
   settings: GraphSettings
   onChange: (patch: Partial<GraphSettings>) => void
   legend: LegendEntry[]
+  /** Per default filter, how many cards pass it. */
+  filterCounts: Record<GraphFilterId, number>
   sphereLegend: { entries: SphereLegendEntry[]; noKaizen: number }
   /** The sphere picked in the legend to stand out, or null. */
   sphereFocus: string | null
@@ -178,19 +211,22 @@ function SwitchRow({
   hint,
   checked,
   disabled,
+  swatch,
   onChange,
 }: {
   label: string
   hint?: string
   checked: boolean
   disabled?: boolean
+  swatch?: string
   onChange: (next: boolean) => void
 }) {
   const id = `${label.replace(/\s+/g, "-").toLowerCase()}-label`
   return (
     <div className={clsx("flex min-h-11 items-start justify-between gap-3 py-1.5", disabled && "opacity-50")}>
       <div className="min-w-0">
-        <p id={id} className="text-sm font-medium text-ink">
+        <p id={id} className="flex items-center gap-2 text-sm font-medium text-ink">
+          {swatch && <span aria-hidden="true" className="size-3 shrink-0 rounded-full border border-ink/30" style={{ backgroundColor: swatch }} />}
           {label}
         </p>
         {hint && <p className="mt-0.5 text-xs leading-snug text-ink-soft">{hint}</p>}
@@ -234,17 +270,15 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function PanelBody({ settings, onChange, legend, sphereLegend, sphereFocus, onSphereFocus, onFit }: PanelProps) {
+function PanelBody({ settings, onChange, legend, filterCounts, sphereLegend, sphereFocus, onSphereFocus, onFit }: PanelProps) {
   const { t } = useLanguage()
   const nodeColors: { id: NodeColorMode; label: string }[] = [
     { id: "default", label: t("graph.nodeColor.default") },
     { id: "column", label: t("graph.nodeColor.column") },
     { id: "sphere", label: t("graph.nodeColor.sphere") },
   ]
-  const modes: { id: GraphMode; label: string; hint: string }[] = [
-    { id: "hub", label: t("graph.mode.hub"), hint: t("graph.mode.hubHint") },
-    { id: "direct", label: t("graph.mode.direct"), hint: t("graph.mode.directHint") },
-  ]
+  const toggleFilter = (id: GraphFilterId) =>
+    onChange({ filters: settings.filters.includes(id) ? settings.filters.filter((other) => other !== id) : [...settings.filters, id] })
   return (
     <div className="flex flex-col gap-3">
       <Section title={t("graph.layers")}>
@@ -255,6 +289,13 @@ function PanelBody({ settings, onChange, legend, sphereLegend, sphereFocus, onSp
           onChange={(kaizen) => onChange({ kaizen })}
         />
         <SwitchRow
+          label={t("graph.layer.service")}
+          hint={t("graph.layer.serviceHint")}
+          checked={settings.service}
+          disabled={!settings.kaizen}
+          onChange={(service) => onChange({ service })}
+        />
+        <SwitchRow
           label={t("graph.layer.auxiliary")}
           hint={t("graph.layer.auxiliaryHint")}
           checked={settings.auxiliary}
@@ -262,15 +303,75 @@ function PanelBody({ settings, onChange, legend, sphereLegend, sphereFocus, onSp
         />
       </Section>
 
+      <Section title={t("graph.groups")}>
+        <div className="mb-1 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onChange({ groups: allGroups(true) })}
+            className="min-h-9 rounded-md border border-line bg-board px-2.5 text-xs text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            {t("graph.groups.allOn")}
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange({ groups: allGroups(false) })}
+            className="min-h-9 rounded-md border border-line bg-board px-2.5 text-xs text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            {t("graph.groups.allOff")}
+          </button>
+        </div>
+        {KAIZEN_TAG_GROUPS.map((group) => (
+          <SwitchRow
+            key={group.id}
+            label={t(group.labelKey)}
+            swatch={group.color}
+            checked={settings.groups[group.id]}
+            onChange={(on) => onChange({ groups: { ...settings.groups, [group.id]: on } })}
+          />
+        ))}
+      </Section>
+
+      <Section title={t("graph.filters")}>
+        <div role="group" aria-label={t("graph.filterLabel")} className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            aria-pressed={settings.filters.length === 0}
+            onClick={() => onChange({ filters: [] })}
+            className={clsx(
+              "min-h-9 rounded-full border px-3 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+              settings.filters.length === 0 ? "border-ink bg-ink font-medium text-board" : "border-line bg-card text-ink-soft hover:text-ink",
+            )}
+          >
+            {t("graph.clearFilter")}
+          </button>
+          {GRAPH_FILTERS.map((filter) => {
+            const on = settings.filters.includes(filter.id)
+            return (
+              <button
+                key={filter.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => toggleFilter(filter.id)}
+                className={clsx(
+                  "flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                  on ? "border-ink bg-ink font-medium text-board" : "border-line bg-card text-ink-soft hover:text-ink",
+                )}
+              >
+                {t(filter.labelKey)}
+                <span className="tabular-nums opacity-70">{filterCounts[filter.id]}</span>
+              </button>
+            )
+          })}
+        </div>
+      </Section>
+
       <Section title={t("graph.links")}>
-        <RadioGroup
-          variant="segment"
-          label={t("graph.mode.label")}
-          value={settings.mode}
-          options={modes}
-          onChange={(mode) => onChange({ mode })}
+        <SwitchRow
+          label={t("graph.mode.hub")}
+          hint={settings.mode === "hub" ? t("graph.mode.hubHint") : t("graph.mode.directHint")}
+          checked={settings.mode === "hub"}
+          onChange={(hubs) => onChange({ mode: hubs ? "hub" : "direct" })}
         />
-        <p className="mt-1.5 text-xs leading-snug text-ink-soft">{settings.mode === "hub" ? modes[0]!.hint : modes[1]!.hint}</p>
         <SwitchRow
           label={t("graph.sharedCount")}
           hint={settings.mode === "direct" ? undefined : t("graph.sharedCountHint")}

@@ -6,6 +6,7 @@ import {
   collideRadius,
   columnLegend,
   fadeOf,
+  groupsOfTag,
   isKaizenTag,
   reconcileGraph,
   type GraphCard,
@@ -27,14 +28,58 @@ const cards: GraphCard[] = [
   card("e", []),
 ]
 
-const on = { kaizen: true, auxiliary: false } as const
+const on = { kaizen: true, auxiliary: false, service: true } as const
 
 describe("KAIZEN_TAGS", () => {
   it("matches case-insensitively and ignores a leading #", () => {
-    expect(KAIZEN_TAGS).toHaveLength(9)
     expect(isKaizenTag("Must")).toBe(true)
     expect(isKaizenTag("#GOALS")).toBe(true)
+    expect(isKaizenTag("Flow")).toBe(true)
     expect(isKaizenTag("разработка")).toBe(false)
+  })
+
+  it("is the union of the groups, once per tag", () => {
+    expect(new Set(KAIZEN_TAGS).size).toBe(KAIZEN_TAGS.length)
+    expect(KAIZEN_TAGS).toEqual(expect.arrayContaining(["need", "work", "mission", "good-at", "project-goal"]))
+  })
+
+  it("lets a tag sit in several groups", () => {
+    expect(groupsOfTag("Need")).toEqual(["planning", "ikigai"])
+    expect(groupsOfTag("work")).toEqual(["planning", "ikigai"])
+    expect(groupsOfTag("разработка")).toEqual([])
+  })
+})
+
+describe("service tags and groups", () => {
+  it("hides service tags unless asked", () => {
+    const graph = buildLayerGraph(cards, { kaizen: true, auxiliary: false, mode: "hub" })
+    expect(graph.nodes.filter((node) => node.kind === "tag").map((node) => node.id)).toEqual(["tag:goals"])
+  })
+
+  it("drops a card left with no visible tag when its group is off", () => {
+    const graph = buildLayerGraph(cards, { ...on, mode: "direct", groups: { planning: false } })
+    expect(graph.nodes).toEqual([])
+  })
+
+  it("keeps a tag shared by two groups while one of them is on", () => {
+    const shared = [card("x", ["need"]), card("y", ["need"])]
+    const graph = buildLayerGraph(shared, { ...on, mode: "direct", groups: { planning: false } })
+    expect(graph.links).toHaveLength(1)
+    expect(buildLayerGraph(shared, { ...on, mode: "direct", groups: { planning: false, ikigai: false } }).links).toEqual([])
+  })
+})
+
+describe("default filters", () => {
+  const filterCards = [card("p", ["project-goal"]), card("m", ["mission", "work"]), card("o", ["goals"])]
+
+  it("keeps a card that matches any selected filter", () => {
+    const graph = buildLayerGraph(filterCards, { ...on, mode: "direct", filters: new Set(["project", "mission"]) })
+    expect(graph.nodes.map((node) => node.id)).toEqual(["p", "m"])
+  })
+
+  it("shows every card when no filter is selected", () => {
+    const graph = buildLayerGraph(filterCards, { ...on, mode: "direct", filters: new Set() })
+    expect(graph.nodes).toHaveLength(3)
   })
 })
 
@@ -57,15 +102,19 @@ describe("buildLayerGraph in hub mode", () => {
     expect(must.degree).toBe(2)
   })
 
-  it("keeps cards without an enabled tag as unconnected nodes", () => {
+  it("drops cards that have no visible tag", () => {
     const graph = buildLayerGraph(cards, { ...on, mode: "hub" })
     const ids = graph.nodes.filter((node) => node.kind === "card").map((node) => node.id)
-    expect(ids).toEqual(["a", "b", "c", "d", "e"])
-    expect(graph.links.some((link) => link.source === "d" || link.source === "e")).toBe(false)
+    expect(ids).toEqual(["a", "b", "c"])
+  })
+
+  it("brings a card back when the layer that carries its tag is on", () => {
+    const graph = buildLayerGraph(cards, { ...on, auxiliary: true, mode: "hub" })
+    expect(graph.nodes.filter((node) => node.kind === "card").map((node) => node.id)).toEqual(["a", "b", "c", "d"])
   })
 
   it("adds topic hubs and links when the auxiliary layer is on", () => {
-    const graph = buildLayerGraph(cards, { kaizen: true, auxiliary: true, mode: "hub" })
+    const graph = buildLayerGraph(cards, { ...on, auxiliary: true, mode: "hub" })
     expect(graph.nodes.filter((node) => node.kind === "tag")).toHaveLength(4)
     expect(graph.links).toHaveLength(6)
   })
@@ -73,7 +122,7 @@ describe("buildLayerGraph in hub mode", () => {
 
 describe("buildLayerGraph in direct mode", () => {
   it("makes one link per pair of cards, whatever number of tags they share", () => {
-    const graph = buildLayerGraph(cards, { kaizen: true, auxiliary: true, mode: "direct" })
+    const graph = buildLayerGraph(cards, { ...on, auxiliary: true, mode: "direct" })
     expect(graph.nodes.every((node) => node.kind === "card")).toBe(true)
     expect(graph.links).toHaveLength(1)
     expect(graph.links[0]).toMatchObject({ source: "a", target: "b", shared: 2 })
@@ -87,22 +136,18 @@ describe("buildLayerGraph in direct mode", () => {
   it("leaves out Kaizen tags when only the auxiliary layer is on", () => {
     const graph = buildLayerGraph(cards, { kaizen: false, auxiliary: true, mode: "direct" })
     expect(graph.links).toEqual([{ source: "a", target: "b", shared: 1 }])
-    expect(graph.nodes.find((node) => node.id === "c")!.tags).toEqual([])
+    expect(graph.nodes.map((node) => node.id)).toEqual(["a", "b", "d"])
+    expect(graph.nodes.find((node) => node.id === "a")!.tags).toEqual(["разработка"])
   })
 
   it("has nothing to draw when both layers are off", () => {
     expect(buildLayerGraph(cards, { kaizen: false, auxiliary: false, mode: "hub" })).toEqual({ nodes: [], links: [] })
   })
 
-  it("keeps only cards that carry a chosen enabled tag", () => {
-    const graph = buildLayerGraph(cards, { ...on, mode: "direct", onlyTags: new Set(["goals"]) })
-    expect(graph.nodes.map((node) => node.id)).toEqual(["c"])
-  })
-
   it("carries each card's column", () => {
-    const graph = buildLayerGraph(cards, { ...on, mode: "direct" })
+    const graph = buildLayerGraph(cards, { ...on, auxiliary: true, mode: "direct" })
     expect(graph.nodes.find((node) => node.id === "a")!.columnId).toBe("today")
-    expect(graph.nodes.find((node) => node.id === "e")!.columnId).toBeNull()
+    expect(graph.nodes.find((node) => node.id === "d")!.columnId).toBeNull()
   })
 })
 

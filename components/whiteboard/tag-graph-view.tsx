@@ -19,20 +19,20 @@ import {
   cardsFromWorkspace,
   collideRadius,
   columnLegend,
-  countLayerTags,
+  countFilters,
   drawRadius,
   endId,
   fadeOf,
   hubHalfHeight,
   hubHalfWidth,
   hubLabel,
-  layerEnabled,
+  KAIZEN_GROUP_IDS,
   linkWidth,
   reconcileGraph,
   sectorsFromWorkspace,
   sphereLegend as buildSphereLegend,
-  tagKey,
   truncateTitle,
+  type GraphFilterId,
   type HighlightRole,
   type LayerGraph,
   type LiveGraph,
@@ -172,7 +172,6 @@ export function TagGraphView() {
   const [hoverLive, setHoverLive] = useState(false)
   const [hoverKey, setHoverKey] = useState(0)
   const [sphereFocus, setSphereFocus] = useState<string | null>(null)
-  const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [animating, setAnimating] = useState(false)
 
   const { data, error } = useSWR(WORKSPACE_URL, fetchWorkspace, {
@@ -183,11 +182,9 @@ export function TagGraphView() {
   const cards = useMemo(() => (data === undefined ? null : cardsFromWorkspace(data)), [data])
   const sectors = useMemo(() => (data === undefined ? [] : sectorsFromWorkspace(data)), [data])
 
-  const tags = useMemo(() => countLayerTags(cards ?? [], settings), [cards, settings])
-  const onlyKey = [...selected]
-    .filter((key) => layerEnabled(key, settings))
-    .sort()
-    .join(",")
+  const filterCounts = useMemo(() => countFilters(cards ?? [], sectors), [cards, sectors])
+  const filterKey = settings.filters.join(",")
+  const groupsKey = KAIZEN_GROUP_IDS.map((id) => (settings.groups[id] ? "1" : "0")).join("")
 
   const layerGraph = useMemo(
     () =>
@@ -195,12 +192,16 @@ export function TagGraphView() {
         ? buildLayerGraph(cards, {
             kaizen: settings.kaizen,
             auxiliary: settings.auxiliary,
+            service: settings.service,
+            groups: settings.groups,
+            filters: new Set(filterKey ? (filterKey.split(",") as GraphFilterId[]) : []),
             mode: settings.mode,
-            onlyTags: new Set(onlyKey ? onlyKey.split(",") : []),
             sectors,
           })
         : EMPTY_GRAPH,
-    [loaded, cards, sectors, settings.kaizen, settings.auxiliary, settings.mode, onlyKey],
+    // `groups` is read through groupsKey so an unchanged selection does not rebuild the graph.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [loaded, cards, sectors, settings.kaizen, settings.auxiliary, settings.service, groupsKey, filterKey, settings.mode],
   )
 
   const sphereInfo = useMemo(() => buildSphereLegend(layerGraph.nodes), [layerGraph])
@@ -345,7 +346,7 @@ export function TagGraphView() {
     const charge = graph.d3Force("charge") as
       | { strength?: (value: (n: FlatNode) => number) => unknown; distanceMax?: (value: number) => unknown }
       | undefined
-    charge?.strength?.((node) => (node.kind === "tag" ? -240 : -140))
+    charge?.strength?.((node) => (node.kind === "tag" ? -240 : -150))
     charge?.distanceMax?.(500)
     graph.d3Force(
       "collide",
@@ -654,15 +655,6 @@ export function TagGraphView() {
     [settings.showShared, settings.mode, palette],
   )
 
-  const toggleTag = (tag: string) =>
-    setSelected((previous) => {
-      const next = new Set(previous)
-      const key = tagKey(tag)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    })
-
   const cardCount = layerGraph.nodes.filter((node) => node.kind === "card").length
   const label = t("graph.canvasLabel", { cards: cardCount, links: layerGraph.links.length })
   const openCardData = openId ? (localCards.find((item) => item.id === openId) ?? null) : null
@@ -743,43 +735,6 @@ export function TagGraphView() {
           )}
         </div>
 
-        {tags.length > 0 && (
-          <div
-            role="group"
-            aria-label={t("graph.filterLabel")}
-            className="absolute inset-x-0 top-0 flex items-center gap-1.5 overflow-x-auto px-4 py-2 sm:px-6"
-          >
-            {selected.size > 0 && (
-              <button
-                type="button"
-                onClick={() => setSelected(new Set())}
-                className="min-h-9 shrink-0 rounded-full border border-ink bg-ink px-3 text-xs font-medium text-board focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-              >
-                {t("graph.clearFilter")}
-              </button>
-            )}
-            {tags.map((entry) => {
-              const on = selected.has(tagKey(entry.tag))
-              return (
-                <button
-                  key={entry.tag}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => toggleTag(entry.tag)}
-                  className={clsx(
-                    "flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-                    on ? "border-ink bg-card font-medium text-ink" : "border-line bg-card/80 text-ink-soft hover:text-ink",
-                  )}
-                >
-                  <span aria-hidden="true" className="size-2.5 rounded-full" style={{ backgroundColor: entry.color }} />
-                  #{entry.tag}
-                  <span className="tabular-nums text-ink-soft/80">{entry.count}</span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-
         {cards === null && !error && (
           <p role="status" className="absolute inset-0 flex items-center justify-center text-sm text-ink-soft">
             {t("graph.loading")}
@@ -797,7 +752,7 @@ export function TagGraphView() {
         )}
         {loaded && !layersOff && nothingToShow && (
           <p role="status" className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-ink-soft">
-            {onlyKey ? t("graph.noMatch") : t("graph.empty")}
+            {filterKey ? t("graph.noMatch") : (cards?.length ?? 0) > 0 ? t("graph.hiddenEmpty") : t("graph.empty")}
           </p>
         )}
 
@@ -821,6 +776,7 @@ export function TagGraphView() {
         settings={settings}
         onChange={update}
         legend={legend}
+        filterCounts={filterCounts}
         sphereLegend={sphereInfo}
         sphereFocus={focusedSphere}
         onSphereFocus={setSphereFocus}

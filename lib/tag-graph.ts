@@ -1,6 +1,34 @@
 import { SECTOR_COLORS, sectorTag, type Sector } from "@/lib/board-data"
 import type { MessageKey } from "@/lib/i18n"
 import type { KanbanCard } from "@/lib/kanban-data"
+import {
+  GRAPH_FILTERS,
+  KAIZEN_TAG_GROUPS,
+  LIFE_SPHERES,
+  LIFE_SPHERE_TOPIC_MAP,
+  groupsOfTag,
+  isKaizenTag,
+  isServiceTag,
+  tagKey,
+  type GraphFilterId,
+  type KaizenGroupId,
+} from "@/lib/tag-model"
+
+export {
+  GRAPH_FILTERS,
+  KAIZEN_GROUP_IDS,
+  KAIZEN_TAGS,
+  KAIZEN_TAG_GROUPS,
+  LIFE_SPHERES,
+  LIFE_SPHERE_TOPIC_MAP,
+  SERVICE_TAGS,
+  groupsOfTag,
+  isAuxiliaryTag,
+  isKaizenTag,
+  isServiceTag,
+  tagKey,
+} from "@/lib/tag-model"
+export type { GraphFilterId, KaizenGroupId, KaizenTagGroup } from "@/lib/tag-model"
 
 export type GraphCard = Pick<KanbanCard, "id" | "title"> & { hashtags?: string[]; columnId?: string }
 
@@ -28,11 +56,6 @@ export type TagGraph = {
 }
 
 export type TagCount = { tag: string; count: number; color: string }
-
-/** One lower-case key per tag, so "Health" and "health" are the same hub. */
-export function tagKey(tag: string): string {
-  return tag.trim().replace(/^#+/, "").toLowerCase()
-}
 
 function uniqueTags(tags: string[] | undefined): string[] {
   const seen = new Set<string>()
@@ -188,31 +211,12 @@ export function truncateTitle(title: string, max = 24): string {
   return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}\u2026` : clean
 }
 
-/** The method's own service tags. Every other tag is a topic tag the person made up. */
-export const KAIZEN_TAGS = ["want", "dreams", "must", "task", "safety", "investment", "ideas", "obligations", "goals"] as const
-
-const KAIZEN_KEYS: ReadonlySet<string> = new Set(KAIZEN_TAGS.map((tag) => tagKey(tag)))
-
-export function isKaizenTag(tag: string): boolean {
-  return KAIZEN_KEYS.has(tagKey(tag))
-}
-
 /** A life sphere as the graph shows it: a color, and a name (or, for the built-in ones, a translated label). */
 export type SphereRef = { id: string; name: string; color: string; labelKey?: MessageKey }
 
-const FALLBACK_SPHERE_LIST: { label: string; labelKey: MessageKey }[] = [
-  { label: "Health", labelKey: "graph.sphere.health" },
-  { label: "Family & Relationships", labelKey: "graph.sphere.family" },
-  { label: "Career & Projects", labelKey: "graph.sphere.career" },
-  { label: "Finance & Business", labelKey: "graph.sphere.finance" },
-  { label: "Growth & Learning", labelKey: "graph.sphere.growth" },
-  { label: "Home & Environment", labelKey: "graph.sphere.home" },
-  { label: "Leisure & Experiences", labelKey: "graph.sphere.leisure" },
-]
-
 /** The seven fallback spheres, each with one fixed color of the sector palette. */
 const FALLBACK_SPHERES: ReadonlyMap<string, SphereRef> = new Map(
-  FALLBACK_SPHERE_LIST.map(({ label, labelKey }, index): [string, SphereRef] => [
+  LIFE_SPHERES.map(({ label, labelKey }, index): [string, SphereRef] => [
     label,
     { id: `topic:${label}`, name: label, color: SECTOR_COLORS[index]!, labelKey },
   ]),
@@ -220,29 +224,6 @@ const FALLBACK_SPHERES: ReadonlyMap<string, SphereRef> = new Map(
 
 /** A Kaizen-marked card that fits no sphere. Warm taupe, apart from the sector palette and from the gray of unmarked cards. */
 export const OTHER_SPHERE: SphereRef = { id: "other", name: "Other", color: "#b89f7a", labelKey: "graph.sphere.other" }
-
-/** Topic tags that are not sphere names, and the sphere each one belongs to. Used only when no active sector tag matches. */
-export const LIFE_SPHERE_TOPIC_MAP: Readonly<Record<string, string>> = {
-  здоровье: "Health",
-  спорт: "Health",
-  пептиды: "Health",
-  семья: "Family & Relationships",
-  отношения: "Family & Relationships",
-  аня: "Family & Relationships",
-  работа: "Career & Projects",
-  разработка: "Career & Projects",
-  lifespace: "Career & Projects",
-  ai: "Career & Projects",
-  telegram: "Career & Projects",
-  бизнес: "Finance & Business",
-  финансы: "Finance & Business",
-  обучение: "Growth & Learning",
-  исследование: "Growth & Learning",
-  дом: "Home & Environment",
-  авто: "Home & Environment",
-  путешествия: "Leisure & Experiences",
-  ритуал: "Leisure & Experiences",
-}
 
 const sectorRef = (sector: Sector): SphereRef => ({ id: `sector:${sector.id}`, name: sector.name, color: sector.color })
 
@@ -252,6 +233,11 @@ const sectorRef = (sector: Sector): SphereRef => ({ id: `sector:${sector.id}`, n
  * a card that fits neither is "Other".
  */
 export function cardSphere(tags: readonly string[], sectors: readonly Sector[] = []): SphereRef {
+  return matchSphere(tags, sectors) ?? OTHER_SPHERE
+}
+
+/** The sphere a card's tags point at, or null when they point at none. */
+export function matchSphere(tags: readonly string[], sectors: readonly Sector[] = []): SphereRef | null {
   const keys = tags.map(tagKey)
   const wanted = new Set(keys.flatMap((key) => [key, sectorTag(key)]))
   for (const sector of sectors) {
@@ -266,7 +252,7 @@ export function cardSphere(tags: readonly string[], sectors: readonly Sector[] =
     const fallback = FALLBACK_SPHERES.get(label)
     if (fallback) return fallback
   }
-  return OTHER_SPHERE
+  return null
 }
 
 /** The active life spheres of a GET /api/workspace answer: doc.board.sectorLists[doc.board.sphereSetId]. */
@@ -324,8 +310,12 @@ export type LayerOptions = {
   kaizen: boolean
   auxiliary: boolean
   mode: GraphMode
-  /** Chip filter: when not empty, only cards carrying one of these enabled tags are kept. */
-  onlyTags?: ReadonlySet<string>
+  /** Show the high-frequency base tags (want, must, need, task). Off when left out. */
+  service?: boolean
+  /** Which Kaizen groups are on. A group left out is on. */
+  groups?: Partial<Record<KaizenGroupId, boolean>>
+  /** Default filters: when not empty, a card is kept if it passes any of them. */
+  filters?: ReadonlySet<GraphFilterId>
   /** The active life spheres, for telling which sphere a card belongs to. */
   sectors?: readonly Sector[]
 }
@@ -356,21 +346,52 @@ const EMPTY_LAYER_GRAPH: LayerGraph = { nodes: [], links: [] }
 
 export const HUB_PREFIX = "tag:"
 
-export function layerEnabled(tag: string, layers: Pick<LayerOptions, "kaizen" | "auxiliary">): boolean {
-  return isKaizenTag(tag) ? layers.kaizen : layers.auxiliary
+type Visibility = Pick<LayerOptions, "kaizen" | "auxiliary" | "service" | "groups">
+
+/**
+ * Whether a tag takes part in the graph. A Kaizen tag needs the Kaizen layer, at least one of its groups on, and,
+ * for a service tag, the service switch. Any other tag needs the auxiliary layer.
+ */
+export function tagVisible(tag: string, options: Visibility): boolean {
+  const groups = groupsOfTag(tag)
+  if (groups.length === 0) return options.auxiliary
+  if (!options.kaizen) return false
+  if (!options.service && isServiceTag(tag)) return false
+  return groups.some((id) => options.groups?.[id] !== false)
 }
 
-/** Tags in use that belong to an enabled layer, for the filter chips. */
-export function countLayerTags(cards: GraphCard[], layers: Pick<LayerOptions, "kaizen" | "auxiliary">): TagCount[] {
-  return countTags(cards).filter((entry) => layerEnabled(entry.tag, layers))
+/** The color of a tag's hub: its first enabled group's color for a Kaizen tag, its own paper color otherwise. */
+export function displayColor(tag: string, groups?: LayerOptions["groups"]): string {
+  const ids = groupsOfTag(tag)
+  const group = KAIZEN_TAG_GROUPS.find((candidate) => ids.includes(candidate.id) && groups?.[candidate.id] !== false)
+  return group ? group.color : tagColor(tag)
+}
+
+/** Whether a card with these tags passes one default filter. */
+export function matchesFilter(id: GraphFilterId, tags: readonly string[], sectors: readonly Sector[] = []): boolean {
+  if (id === "spheres") return matchSphere(tags, sectors) !== null
+  const filter = GRAPH_FILTERS.find((candidate) => candidate.id === id)
+  if (!filter) return false
+  const wanted = new Set(filter.tags.map(tagKey))
+  return tags.some((tag) => wanted.has(tagKey(tag)))
+}
+
+/** Per filter, how many cards pass it. */
+export function countFilters(cards: GraphCard[], sectors: readonly Sector[] = []): Record<GraphFilterId, number> {
+  const counts: Record<GraphFilterId, number> = { project: 0, mission: 0, ikigai: 0, spheres: 0 }
+  for (const card of cards) {
+    const tags = uniqueTags(card.hashtags)
+    for (const { id } of GRAPH_FILTERS) if (matchesFilter(id, tags, sectors)) counts[id] += 1
+  }
+  return counts
 }
 
 /**
- * The graph of the enabled tag layers. Edges and hubs come only from tags of an enabled layer. A card with no
- * enabled tag still shows, unconnected. With both layers off there is nothing to draw.
+ * The graph of the enabled tags. Edges and hubs come only from visible tags (enabled layer, enabled group, service
+ * tags if asked for). A card left with no visible tag is not drawn. With both layers off there is nothing to draw.
  */
 export function buildLayerGraph(cards: GraphCard[], options: LayerOptions): LayerGraph {
-  const { kaizen, auxiliary, mode, onlyTags, sectors = [] } = options
+  const { kaizen, auxiliary, mode, filters, groups, sectors = [] } = options
   if (!kaizen && !auxiliary) return EMPTY_LAYER_GRAPH
 
   const kept = cards
@@ -380,12 +401,13 @@ export function buildLayerGraph(cards: GraphCard[], options: LayerOptions): Laye
       return {
         card,
         all,
-        tags: all.filter((tag) => layerEnabled(tag, options)),
+        tags: all.filter((tag) => tagVisible(tag, options)),
         marked,
         sphere: marked ? cardSphere(all, sectors) : null,
       }
     })
-    .filter(({ tags }) => !onlyTags || onlyTags.size === 0 || tags.some((tag) => onlyTags.has(tagKey(tag))))
+    .filter(({ tags }) => tags.length > 0)
+    .filter(({ all }) => !filters || filters.size === 0 || [...filters].some((id) => matchesFilter(id, all, sectors)))
 
   const holders = new Map<string, { tag: string; members: number[] }>()
   kept.forEach(({ tags }, index) => {
@@ -397,14 +419,13 @@ export function buildLayerGraph(cards: GraphCard[], options: LayerOptions): Laye
     }
   })
 
-  const cardNode = ({ card, all, tags, marked, sphere }: (typeof kept)[number], degree: number): LayerNode => {
-    const first = tags[0] ?? all[0]
+  const cardNode = ({ card, tags, marked, sphere }: (typeof kept)[number], degree: number): LayerNode => {
     return {
       id: card.id,
       kind: "card",
       title: card.title,
       tags,
-      color: first ? tagColor(first) : null,
+      color: displayColor(tags[0]!, groups),
       degree,
       columnId: card.columnId ?? null,
       kaizen: marked,
@@ -418,7 +439,7 @@ export function buildLayerGraph(cards: GraphCard[], options: LayerOptions): Laye
       kind: "tag",
       title: `#${entry.tag}`,
       tags: [entry.tag],
-      color: tagColor(entry.tag),
+      color: displayColor(entry.tag, groups),
       degree: entry.members.length,
       columnId: null,
       kaizen: false,
