@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useId, useState } from "react"
 import clsx from "clsx"
 import { Quote } from "lucide-react"
+import { useLanguage } from "@/components/language-provider"
 import type { ClusterView, GoalView, LabelView, MODES, MissionView, Note } from "@/lib/board-data"
 
 type ModeInfo = (typeof MODES)[number]
@@ -59,10 +60,11 @@ export function ModeBar({
   missionText: string
   onMissionButton: () => void
 }) {
+  const { t } = useLanguage()
   const isMission = mode.id === "mission"
   const saved = missionText.length > 0
 
-  let hint = mode.hint
+  let hint: string = t(mode.hint)
   if (mode.id === "clusters") hint = CLUSTER_HINTS[clusterView]
   if (mode.id === "goals") hint = GOAL_HINTS[goalView]
   if (mode.id === "labels") hint = LABEL_HINTS[labelView]
@@ -79,7 +81,7 @@ export function ModeBar({
 
   return (
     <CornerCard
-      name={mode.name}
+      name={t(mode.name)}
       tone={isMission ? "mission" : "plain"}
       action={
         mode.id === "goals" && goalView !== "map" && goalView !== "graph" ? (

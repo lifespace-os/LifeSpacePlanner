@@ -11,6 +11,7 @@ import {
   resultKey,
   sameDraft,
   type KanbanBoardId,
+  type KanbanCard,
   type KanbanColumn,
 } from "@/lib/kanban-data"
 import { useGoals } from "@/components/goals-provider"
@@ -239,6 +240,34 @@ export function KanbanScreen() {
     setStatus(t("kanban.returnedToDone", { title: card.title }))
   }
 
+  /** Same shape a hand-made task has (see POST /api/workspace/cards). Honors the column's saved limit like a drop does. */
+  const quickAdd = (columnId: string, title: string) => {
+    const column = columns.find((item) => item.id === columnId)
+    if (!column) return
+    if (column.limit !== undefined && (counts[columnId] ?? 0) >= column.limit) {
+      setStatus(t("kanban.full", { column: columnLabel(t, column), limit: column.limit }))
+      return
+    }
+    const created: KanbanCard = {
+      id: newId("t"),
+      boardId,
+      columnId,
+      title,
+      labelId: null,
+      since: "",
+      startTime: "",
+      due: "",
+      endTime: "",
+      owner: "",
+      missionLink: false,
+      secondLine: false,
+      goalIds: [],
+      inResults: false,
+      ...(column.kind === "done" ? { doneAt: todayIso() } : {}),
+    }
+    setCards((previous) => [...previous, created])
+  }
+
   const updateColumns = (update: (list: KanbanColumn[]) => KanbanColumn[]) =>
     setColumnsByBoard((previous) => ({ ...previous, [boardId]: update(previous[boardId]) }))
 
@@ -418,6 +447,8 @@ export function KanbanScreen() {
               column={column}
               count={counts[column.id] ?? 0}
               draggingId={draggingId}
+              emphasize={boardId === "day"}
+              onQuickAdd={boardId === "day" ? quickAdd : undefined}
               onDropCard={(columnId, beforeId) => {
                 if (draggingId) moveCard(draggingId, boardId, columnId, beforeId)
                 setDraggingId(null)

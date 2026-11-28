@@ -12,16 +12,23 @@ type Props = {
   draggingId: string | null
   /** Called with the card the drop lands before, or null to drop at the end. */
   onDropCard: (columnId: string, beforeId: string | null) => void
+  /** Day board only: makes a task from the typed title. The column refuses it when it is full. */
+  onQuickAdd?: (columnId: string, title: string) => void
+  /** Day board only: the column with the Today limit gets a wider, tinted look. */
+  emphasize?: boolean
   children: React.ReactNode
 }
 
-export function KanbanColumnView({ column, count, draggingId, onDropCard, children }: Props) {
+export function KanbanColumnView({ column, count, draggingId, onDropCard, onQuickAdd, emphasize = false, children }: Props) {
   const { t, tn } = useLanguage()
   const name = columnLabel(t, column)
   const listRef = useRef<HTMLUListElement>(null)
+  const addRef = useRef<HTMLInputElement>(null)
   const [line, setLine] = useState<{ top: number; beforeId: string | null } | null>(null)
+  const [draft, setDraft] = useState("")
   const full = column.limit !== undefined && count >= column.limit
   const isToday = column.limit !== undefined
+  const stressed = emphasize && isToday
 
   const locate = (clientY: number) => {
     const list = listRef.current
@@ -61,7 +68,8 @@ export function KanbanColumnView({ column, count, draggingId, onDropCard, childr
         onDropCard(column.id, target?.beforeId ?? null)
       }}
       className={clsx(
-        "flex h-full w-64 shrink-0 flex-col rounded-lg border bg-desk/60 transition-colors",
+        "flex h-full shrink-0 flex-col rounded-lg border transition-colors",
+        stressed ? "w-72 bg-accent-soft/50" : "w-64 bg-desk/60",
         line ? "border-accent/60 bg-accent-soft/40" : "border-line",
         isToday && !line && "border-accent/40",
       )}
@@ -73,7 +81,8 @@ export function KanbanColumnView({ column, count, draggingId, onDropCard, childr
         <span
           className={clsx(
             "shrink-0 rounded-full px-2 py-0.5 text-xs tabular-nums",
-            full ? "bg-accent text-board" : "bg-line/60 text-ink-soft",
+            stressed && "px-2.5 py-1 text-sm font-semibold",
+            full ? "bg-release text-board" : stressed ? "bg-accent/15 text-accent" : "bg-line/60 text-ink-soft",
           )}
           aria-label={
             column.limit !== undefined
@@ -89,7 +98,7 @@ export function KanbanColumnView({ column, count, draggingId, onDropCard, childr
         {children}
         {count === 0 && (
           <li className="list-none rounded-md border border-dashed border-line px-3 py-6 text-center text-xs text-ink-soft">
-            {t("column.dropHere")}
+            {t(stressed ? "column.emptyToday" : "column.dropHere")}
           </li>
         )}
         {line && (
@@ -100,6 +109,29 @@ export function KanbanColumnView({ column, count, draggingId, onDropCard, childr
           />
         )}
       </ul>
+
+      {onQuickAdd && (
+        <div className="px-2 pb-3">
+          <input
+            ref={addRef}
+            type="text"
+            value={draft}
+            maxLength={280}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return
+              event.preventDefault()
+              const title = draft.trim()
+              if (!title) return
+              onQuickAdd(column.id, title)
+              if (!full) setDraft("")
+            }}
+            placeholder={t("column.quickAdd")}
+            aria-label={t("column.quickAddAria", { column: name })}
+            className="w-full rounded-md border border-line bg-board/70 px-2.5 py-1.5 text-sm text-ink placeholder:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+          />
+        </div>
+      )}
     </section>
   )
 }

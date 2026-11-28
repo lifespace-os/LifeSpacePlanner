@@ -1,5 +1,8 @@
+"use client"
+
 import clsx from "clsx"
 import type { ReactNode } from "react"
+import { useLanguage } from "@/components/language-provider"
 import { MODES, type ClusterView, type GoalView, type LabelView, type Mode, type MissionView } from "@/lib/board-data"
 
 const LABEL_CONTROLS: { id: LabelView; name: string }[] = [
@@ -55,6 +58,7 @@ export function ModeSwitcher({
   onGoalView: (view: GoalView) => void
   onLabelView: (view: LabelView) => void
 }) {
+  const { t } = useLanguage()
   return (
     <div
       role="group"
@@ -83,7 +87,7 @@ export function ModeSwitcher({
               >
                 {index + 1}
               </span>
-              {m.name}
+              {t(m.name)}
             </button>
             {active && m.id === "clusters" ? (
               <ViewControls

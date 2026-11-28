@@ -1,3 +1,4 @@
+import type { MessageKey } from "@/lib/i18n"
 import type { WebLink } from "@/lib/web-links"
 
 export type Mode = "unload" | "clusters" | "mission" | "goals" | "labels" | "task"
@@ -130,25 +131,14 @@ export function cardWidthOf(note: Pick<Note, "width" | "task">) {
 export const MIN_ZOOM = 0.15
 export const MAX_ZOOM = 2.5
 
-export const MODES: { id: Mode; name: string; hint: string }[] = [
-  {
-    id: "unload",
-    name: "Unload",
-    hint: "Drag a blank card from the dock and write whatever is on your mind.",
-  },
-  {
-    id: "clusters",
-    name: "Clusters",
-    hint: "Sort the same cards two ways. Open either view first. Neither is required.",
-  },
-  { id: "mission", name: "Mission", hint: "Write your mission sentence, then mark each card Keep or Release." },
-  {
-    id: "goals",
-    name: "Goals",
-    hint: "Give each card a level, from a need or dream down to a task. A card does not need a parent.",
-  },
-  { id: "labels", name: "Labels", hint: "Three views, open them in any order. None is required." },
-  { id: "task", name: "Make a task", hint: "Select a card and turn it into a task. One card, one task." },
+/** Each mode's name and hint are i18n keys; translate them where they are shown. */
+export const MODES: { id: Mode; name: MessageKey; hint: MessageKey }[] = [
+  { id: "unload", name: "mode.unload.name", hint: "mode.unload.hint" },
+  { id: "clusters", name: "mode.clusters.name", hint: "mode.clusters.hint" },
+  { id: "mission", name: "mode.mission.name", hint: "mode.mission.hint" },
+  { id: "goals", name: "mode.goals.name", hint: "mode.goals.hint" },
+  { id: "labels", name: "mode.labels.name", hint: "mode.labels.hint" },
+  { id: "task", name: "mode.task.name", hint: "mode.task.hint" },
 ]
 
 export const MISSION_MAX_LENGTH = 1000

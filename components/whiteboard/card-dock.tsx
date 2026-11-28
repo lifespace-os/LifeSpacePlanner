@@ -99,8 +99,8 @@ export function CardDock({
             style={{ backgroundColor: swatch.fill, borderBottomColor: swatch.edge }}
           />
           <span className="flex flex-col items-start text-left leading-tight">
-            <span className="text-sm font-medium text-ink">New card</span>
-            <span className="text-xs text-ink-soft">Drag to place</span>
+            <span className="text-sm font-medium text-ink">{t("dock.newCard")}</span>
+            <span className="text-xs text-ink-soft">{t("dock.dragToPlace")}</span>
           </span>
         </button>
 

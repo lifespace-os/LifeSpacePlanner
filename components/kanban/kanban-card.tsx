@@ -201,23 +201,23 @@ export function KanbanCardView({
           )}
         </div>
 
-        <div className="mt-2 flex h-5 items-center gap-1.5 text-xs text-ink-soft">
-          {label ? (
-            <>
-              <SetShape shape={label.group.shape} color={label.color} />
-              <span className="truncate">{label.name}</span>
-              {highlight && <span className="sr-only">{t("card.highlightedSr")}</span>}
-            </>
-          ) : (
-            <span className="italic">{t("card.noLabel")}</span>
-          )}
-          {boardName && (
-            <span className="ml-auto shrink-0 rounded border border-line px-1.5 text-[11px] leading-4 text-ink-soft">
-              <span className="sr-only">{t("card.boardSr")}</span>
-              {boardName}
-            </span>
-          )}
-        </div>
+        {(label || boardName) && (
+          <div className="mt-2 flex h-5 items-center gap-1.5 text-xs text-ink-soft">
+            {label && (
+              <>
+                <SetShape shape={label.group.shape} color={label.color} />
+                <span className="truncate">{label.name}</span>
+                {highlight && <span className="sr-only">{t("card.highlightedSr")}</span>}
+              </>
+            )}
+            {boardName && (
+              <span className="ml-auto shrink-0 rounded border border-line px-1.5 text-[11px] leading-4 text-ink-soft">
+                <span className="sr-only">{t("card.boardSr")}</span>
+                {boardName}
+              </span>
+            )}
+          </div>
+        )}
 
         {card.hashtags && card.hashtags.length > 0 && (
           <ul className="mt-1.5 flex flex-wrap gap-1">
@@ -263,26 +263,32 @@ export function KanbanCardView({
           </p>
         )}
 
-        <div className="mt-2 flex items-center justify-between gap-2 border-t border-line/70 pt-2 text-xs text-ink-soft">
-          <span>
-            <span className="sr-only">{t("card.dueSr")}</span>
-            <time dateTime={card.due}>
-              {card.due ? t("card.due", { date: formatDue(card.due, locale) }) : t("card.noDue")}
-            </time>
-          </span>
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span
-              aria-hidden="true"
-              className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[10px] font-semibold text-accent"
-            >
-              {initials(card.owner)}
-            </span>
-            <span className="truncate">
-              <span className="sr-only">{t("card.ownerSr")}</span>
-              {card.owner || t("card.noOwner")}
-            </span>
-          </span>
-        </div>
+        {(card.due || card.owner) && (
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-line/70 pt-2 text-xs text-ink-soft">
+            {card.due ? (
+              <span>
+                <span className="sr-only">{t("card.dueSr")}</span>
+                <time dateTime={card.due}>{t("card.due", { date: formatDue(card.due, locale) })}</time>
+              </span>
+            ) : (
+              <span />
+            )}
+            {card.owner && (
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[10px] font-semibold text-accent"
+                >
+                  {initials(card.owner)}
+                </span>
+                <span className="truncate">
+                  <span className="sr-only">{t("card.ownerSr")}</span>
+                  {card.owner}
+                </span>
+              </span>
+            )}
+          </div>
+        )}
         {onResult && (inResults || done) && (
           <button
             type="button"

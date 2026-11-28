@@ -4,7 +4,7 @@
 
 @theme inline {
   --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
+  --font-serif: var(--font-newsreader), var(--font-serif-cyrillic), ui-serif, Georgia, serif;
 
   /* Interface colors follow the chosen theme. The --t-* values come from lib/themes.ts. */
   --color-desk: var(--t-desk);
