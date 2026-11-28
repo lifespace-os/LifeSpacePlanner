@@ -7,6 +7,8 @@ import { useLanguage } from "@/components/language-provider"
 import { useMission } from "@/components/mission-provider"
 import { CardEditor } from "@/components/kanban/card-editor"
 import { useKanban } from "@/components/kanban/kanban-provider"
+import { AddCardFab, useAddButtonHidden, type AddResult } from "@/components/kanban/add-card-fab"
+import { planQuickAdd } from "@/lib/quick-add"
 import { MoveTo } from "@/components/mobile/move-to"
 import { useCardDrag, type DropResult } from "@/components/mobile/use-card-drag"
 import { draftOf, formatDue, sameDraft, type KanbanBoardId, type KanbanCard } from "@/lib/kanban-data"
@@ -37,6 +39,26 @@ export function MobileKanban() {
     for (const card of boardCards) result[card.columnId] = (result[card.columnId] ?? 0) + 1
     return result
   }, [boardCards])
+
+  const [addHidden, setAddHidden] = useAddButtonHidden()
+  const backlogColumn = columns.find((column) => column.id === "backlog")
+  const fabShown = boardId === "day"
+
+  const addToBacklog = backlogColumn
+    ? (title: string): AddResult => {
+        const plan = planQuickAdd(cards, columnsByBoard, boardId, backlogColumn.id, title, todayIso(), newId("t"))
+        if (plan.kind === "full") {
+          const message = t("kanban.full", { column: columnLabel(t, backlogColumn), limit: plan.limit })
+          setStatus(message)
+          return { ok: false, message }
+        }
+        if (plan.kind === "none") return { ok: false, message: "" }
+        setCards(plan.cards)
+        const message = t("kanban.quickAdded", { title: plan.card.title, column: columnLabel(t, backlogColumn) })
+        setStatus(message)
+        return { ok: true, message }
+      }
+    : null
 
   const dropCard = (cardId: string, target: string): DropResult => {
     const card = cards.find((item) => item.id === cardId)
@@ -122,7 +144,7 @@ export function MobileKanban() {
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       <header className="shrink-0 border-b border-line bg-card px-4 pb-3 pt-3">
         {missionText && (
           <p className="mb-2 line-clamp-2 text-pretty font-serif text-sm leading-snug text-ink-soft">
@@ -184,7 +206,8 @@ export function MobileKanban() {
         aria-label={columnLabel(t, active)}
         data-drop-column={active.id}
         className={clsx(
-          "min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-4 py-4 transition-colors duration-150 motion-reduce:transition-none",
+          "min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-4 pt-4 transition-colors duration-150 motion-reduce:transition-none",
+          fabShown && !addHidden ? "pb-24" : "pb-4",
           overColumn === active.id && "bg-accent-soft/60 ring-2 ring-inset ring-accent",
         )}
         onTouchStart={(event) => {
@@ -246,6 +269,8 @@ export function MobileKanban() {
           </ul>
         )}
       </section>
+
+      {fabShown && <AddCardFab hidden={addHidden} onHiddenChange={setAddHidden} onAddToBacklog={addToBacklog} />}
 
       {openCardData && (
         <CardEditor

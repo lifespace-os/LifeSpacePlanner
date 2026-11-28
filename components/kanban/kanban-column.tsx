@@ -12,20 +12,16 @@ type Props = {
   draggingId: string | null
   /** Called with the card the drop lands before, or null to drop at the end. */
   onDropCard: (columnId: string, beforeId: string | null) => void
-  /** Day board only: makes a task from the typed title. The column refuses it when it is full. */
-  onQuickAdd?: (columnId: string, title: string) => void
   /** Day board only: the column with the Today limit gets a wider, tinted look. */
   emphasize?: boolean
   children: React.ReactNode
 }
 
-export function KanbanColumnView({ column, count, draggingId, onDropCard, onQuickAdd, emphasize = false, children }: Props) {
+export function KanbanColumnView({ column, count, draggingId, onDropCard, emphasize = false, children }: Props) {
   const { t, tn } = useLanguage()
   const name = columnLabel(t, column)
   const listRef = useRef<HTMLUListElement>(null)
-  const addRef = useRef<HTMLInputElement>(null)
   const [line, setLine] = useState<{ top: number; beforeId: string | null } | null>(null)
-  const [draft, setDraft] = useState("")
   const full = column.limit !== undefined && count >= column.limit
   const isToday = column.limit !== undefined
   const stressed = emphasize && isToday
@@ -110,28 +106,6 @@ export function KanbanColumnView({ column, count, draggingId, onDropCard, onQuic
         )}
       </ul>
 
-      {onQuickAdd && (
-        <div className="px-2 pb-3">
-          <input
-            ref={addRef}
-            type="text"
-            value={draft}
-            maxLength={280}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return
-              event.preventDefault()
-              const title = draft.trim()
-              if (!title) return
-              onQuickAdd(column.id, title)
-              if (!full) setDraft("")
-            }}
-            placeholder={t("column.quickAdd")}
-            aria-label={t("column.quickAddAria", { column: name })}
-            className="w-full rounded-md border border-line bg-board/70 px-2.5 py-1.5 text-sm text-ink placeholder:text-ink-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-          />
-        </div>
-      )}
     </section>
   )
 }

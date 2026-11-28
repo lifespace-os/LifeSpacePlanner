@@ -25,6 +25,8 @@ import { useMission } from "@/components/mission-provider"
 import { useTrash } from "@/components/trash-provider"
 import { belowIds, ringCardsOf } from "@/lib/ring-focus"
 import { filterGoalIds, highlightColor, passesFilter, ringHashtags } from "@/lib/kanban-filter"
+import { planQuickAdd } from "@/lib/quick-add"
+import { AddCardFab, useAddButtonHidden, type AddResult } from "./add-card-fab"
 import { ArchivedList } from "./archived-list"
 import { CardEditor } from "./card-editor"
 import { ColumnEditor } from "./column-editor"
@@ -240,33 +242,26 @@ export function KanbanScreen() {
     setStatus(t("kanban.returnedToDone", { title: card.title }))
   }
 
-  /** Same shape a hand-made task has (see POST /api/workspace/cards). Honors the column's saved limit like a drop does. */
-  const quickAdd = (columnId: string, title: string) => {
-    const column = columns.find((item) => item.id === columnId)
-    if (!column) return
-    if (column.limit !== undefined && (counts[columnId] ?? 0) >= column.limit) {
-      setStatus(t("kanban.full", { column: columnLabel(t, column), limit: column.limit }))
-      return
-    }
-    const created: KanbanCard = {
-      id: newId("t"),
-      boardId,
-      columnId,
-      title,
-      labelId: null,
-      since: "",
-      startTime: "",
-      due: "",
-      endTime: "",
-      owner: "",
-      missionLink: false,
-      secondLine: false,
-      goalIds: [],
-      inResults: false,
-      ...(column.kind === "done" ? { doneAt: todayIso() } : {}),
-    }
-    setCards((previous) => [...previous, created])
-  }
+  const [addHidden, setAddHidden] = useAddButtonHidden()
+  const backlogColumn = columns.find((column) => column.id === "backlog")
+
+  /** The "+" menu: a day task in the Backlog column. It honors the column's saved limit like a drop does. */
+  const addToBacklog = backlogColumn
+    ? (title: string): AddResult => {
+        const plan = planQuickAdd(cards, columnsByBoard, boardId, backlogColumn.id, title, todayIso(), newId("t"))
+        if (plan.kind === "full") {
+          const message = t("kanban.full", { column: columnLabel(t, backlogColumn), limit: plan.limit })
+          setStatus(message)
+          return { ok: false, message }
+        }
+        if (plan.kind === "none") return { ok: false, message: "" }
+        setCards(plan.cards)
+        const message = t("kanban.quickAdded", { title: plan.card.title, column: columnLabel(t, backlogColumn) })
+        setStatus(message)
+        return { ok: true, message }
+      }
+    : null
+  const fabShown = boardId === "day" && boardShown
 
   const updateColumns = (update: (list: KanbanColumn[]) => KanbanColumn[]) =>
     setColumnsByBoard((previous) => ({ ...previous, [boardId]: update(previous[boardId]) }))
@@ -318,7 +313,7 @@ export function KanbanScreen() {
   }
 
   return (
-    <main className="board-grain flex h-[calc(100dvh-3.5rem)] flex-col">
+    <main className="board-grain relative flex h-[calc(100dvh-3.5rem)] flex-col">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-6 pb-4 pt-5">
         <div>
           <p className="text-xs uppercase tracking-[0.18em] text-ink-soft">{t("kanban.eyebrow")}</p>
@@ -438,7 +433,7 @@ export function KanbanScreen() {
         id="kanban-panel"
         role="tabpanel"
         aria-labelledby={`tab-${boardId}`}
-        className="min-h-0 flex-1 overflow-x-auto px-6 pb-6"
+        className={clsx("min-h-0 flex-1 overflow-x-auto px-6", fabShown && !addHidden ? "pb-24" : "pb-6")}
       >
         <div className="flex h-full min-w-max gap-3">
           {columns.map((column) => (
@@ -448,7 +443,6 @@ export function KanbanScreen() {
               count={counts[column.id] ?? 0}
               draggingId={draggingId}
               emphasize={boardId === "day"}
-              onQuickAdd={boardId === "day" ? quickAdd : undefined}
               onDropCard={(columnId, beforeId) => {
                 if (draggingId) moveCard(draggingId, boardId, columnId, beforeId)
                 setDraggingId(null)
@@ -481,6 +475,8 @@ export function KanbanScreen() {
         </div>
       </div>
       )}
+
+      {fabShown && <AddCardFab hidden={addHidden} onHiddenChange={setAddHidden} onAddToBacklog={addToBacklog} />}
 
       {openCardData && (
         <CardEditor
