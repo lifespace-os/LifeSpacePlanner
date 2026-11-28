@@ -404,17 +404,15 @@ export const en = {
 
   // todo list
   "todo.title": "Todo list",
-  "todo.sortBy": "Sort by",
-  "todo.sortAria": "Sort tasks by",
-  "todo.sort.due": "Due date",
-  "todo.sort.goal": "Goal",
-  "todo.sort.label": "Label",
-  "todo.sorted": "Sorted by {sort}.",
-  "todo.task": "Task",
-  "todo.tasksAria": "Tasks",
-  "todo.steps.one": "{done} of {count} step",
-  "todo.steps.other": "{done} of {count} steps",
-  "todo.stepsFor": "Steps for {title}",
+ "todo.section.open": "To do today",
+ "todo.section.done": "Done today",
+ "todo.openEmpty": "Everything planned for today is done.",
+ "todo.doneEmpty": "Nothing finished yet today.",
+ "todo.empty": "Nothing planned for today.",
+ "todo.tick": "Mark done: {title}",
+ "todo.untick": "Mark not done: {title}",
+ "todo.finished": "{title} is done.",
+ "todo.reopened": "{title} is back in the list.",
 
   // gantt
   "gantt.title": "Gantt",

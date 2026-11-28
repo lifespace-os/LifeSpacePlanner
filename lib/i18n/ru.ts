@@ -416,19 +416,15 @@ export const ru: Record<keyof typeof en, string> & ExtraPluralForms = {
 
   // todo list
   "todo.title": "Список дел",
-  "todo.sortBy": "Сортировка",
-  "todo.sortAria": "Сортировать задачи по",
-  "todo.sort.due": "Срок",
-  "todo.sort.goal": "Цель",
-  "todo.sort.label": "Метка",
-  "todo.sorted": "Сортировка: {sort}.",
-  "todo.task": "Задача",
-  "todo.tasksAria": "Задачи",
-  "todo.steps.one": "{done} из {count} шага",
-  "todo.steps.few": "{done} из {count} шагов",
-  "todo.steps.many": "{done} из {count} шагов",
-  "todo.steps.other": "{done} из {count} шага",
-  "todo.stepsFor": "Шаги задачи «{title}»",
+ "todo.section.open": "Сделать сегодня",
+ "todo.section.done": "Сделано сегодня",
+ "todo.openEmpty": "Всё, что было запланировано на сегодня, сделано.",
+ "todo.doneEmpty": "Сегодня пока ничего не сделано.",
+ "todo.empty": "На сегодня ничего не запланировано.",
+ "todo.tick": "Отметить сделанной: {title}",
+ "todo.untick": "Снять отметку: {title}",
+ "todo.finished": "Задача «{title}» сделана.",
+ "todo.reopened": "Задача «{title}» снова в списке.",
 
   // gantt
   "gantt.title": "Диаграмма Ганта",
