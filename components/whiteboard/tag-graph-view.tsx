@@ -66,10 +66,6 @@ const FIT_MS = 500
 const SETTLED_DECAY = 0.02
 const SOFT_DECAY = 0.15
 
-/** The wrapper's types leave this engine setting out, though the method exists on the instance. */
-const setAlphaDecay = (graph: ForceGraphMethods<FlatNode, FlatLink>, decay: number) =>
-  (graph as unknown as { d3AlphaDecay: (value: number) => unknown }).d3AlphaDecay(decay)
-
 /** How long a node, link or the dimming takes to come on or go off when the pointer moves. */
 const HIGHLIGHT_MS = 200
 /** How much of its opacity an item keeps while something else is highlighted. */
@@ -230,6 +226,7 @@ function TagGraphCanvas() {
   const liveRef = useRef<LiveGraph>(EMPTY_LIVE)
   const wantedRef = useRef<LayerGraph>(EMPTY_GRAPH)
   const [graphData, setGraphData] = useState<LiveGraph>(EMPTY_LIVE)
+  const [decay, setDecay] = useState(SETTLED_DECAY)
   const firstLayout = useRef(true)
   const pendingFit = useRef(true)
   const timers = useRef<{ fit?: number; drop?: number; pulse?: number; decay?: number }>({})
@@ -262,15 +259,14 @@ function TagGraphCanvas() {
     timers.current.pulse = window.setTimeout(() => setAnimating(false), ms)
   }, [])
 
-  /** The library restarts its simulation hot when the data changes; a quick decay brings that down to a nudge. */
+  /**
+   * The library restarts its simulation hot when the data changes; a quick decay brings that down to a nudge.
+   * The decay is a prop of the graph (the instance has no method for it), so it goes through state.
+   */
   const soften = useCallback(() => {
-    const graph = graphRef.current
-    if (!graph) return
-    setAlphaDecay(graph, SOFT_DECAY)
+    setDecay(SOFT_DECAY)
     window.clearTimeout(timers.current.decay)
-    timers.current.decay = window.setTimeout(() => {
-      if (graphRef.current) setAlphaDecay(graphRef.current, SETTLED_DECAY)
-    }, 180)
+    timers.current.decay = window.setTimeout(() => setDecay(SETTLED_DECAY), 180)
   }, [])
 
   const syncRef = useRef<() => void>(() => {})
@@ -707,7 +703,7 @@ function TagGraphCanvas() {
               warmupTicks={firstLayout.current ? 30 : 0}
               cooldownTicks={300}
               cooldownTime={6000}
-              d3AlphaDecay={SETTLED_DECAY}
+              d3AlphaDecay={decay}
               d3VelocityDecay={0.3}
               autoPauseRedraw={!animating && !hoverLive}
               enableNodeDrag

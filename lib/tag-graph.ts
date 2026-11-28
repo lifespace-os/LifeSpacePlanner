@@ -758,12 +758,19 @@ export function reconcileGraph(
     nodes.push(node)
     fading = true
   }
-  const outIds = new Set(nodes.map((node) => node.id))
+  // The ends of every link are the node objects themselves, never ids. d3's link force resolves ids against the
+  // node list when the data changes and throws "node not found" for one that is gone, and a link whose end is
+  // turned back into a string after the force has taken it breaks the next tick ("Cannot create property 'vx'
+  // on string"). With objects there is nothing to look up, and a link without both of its ends is simply left out.
+  const liveById = new Map(nodes.map((node) => [node.id, node]))
 
   const beforeLinks = new Map(previous.links.map((link) => [link.key, link]))
   const wantedKeys = new Set<string>()
   const links: LiveLink[] = []
   for (const link of wanted.links) {
+    const source = liveById.get(link.source)
+    const target = liveById.get(link.target)
+    if (!source || !target) continue
     const key = linkKey(link)
     wantedKeys.add(key)
     const existing = beforeLinks.get(key)
@@ -774,12 +781,12 @@ export function reconcileGraph(
         changed = true
       }
       existing.shared = link.shared
-      existing.source = link.source
-      existing.target = link.target
+      existing.source = source
+      existing.target = target
       links.push(existing)
     } else {
       changed = true
-      links.push({ key, source: link.source, target: link.target, shared: link.shared, appearedAt: now, leavingAt: null })
+      links.push({ key, source, target, shared: link.shared, appearedAt: now, leavingAt: null })
     }
   }
   for (const link of previous.links) {
@@ -789,9 +796,9 @@ export function reconcileGraph(
       link.leavingAt = now
       changed = true
     }
-    const source = endId(link.source)
-    const target = endId(link.target)
-    if (now - since >= FADE_MS || !outIds.has(source) || !outIds.has(target)) {
+    const source = liveById.get(endId(link.source))
+    const target = liveById.get(endId(link.target))
+    if (now - since >= FADE_MS || !source || !target) {
       changed = true
       continue
     }
@@ -801,13 +808,7 @@ export function reconcileGraph(
     fading = true
   }
 
-  // d3's link force throws "node not found" for a link whose end is not in the node list, and that error takes
-  // the whole page down. Nodes and links are built from one filtered set above, but the check is cheap and the
-  // failure is fatal, so a link without both of its ends never leaves this function.
-  const complete = links.filter((link) => outIds.has(endId(link.source)) && outIds.has(endId(link.target)))
-  if (complete.length !== links.length) changed = true
-
-  return { nodes, links: complete, changed, fading }
+  return { nodes, links, changed, fading }
 }
 
 /** 0 to 1 for something fading in, or 1 to 0 for something fading out. */

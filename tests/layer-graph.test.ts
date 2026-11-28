@@ -281,6 +281,23 @@ describe("reconcileGraph", () => {
     expect(fadeOf(node, 500 + FADE_MS)).toBe(1)
   })
 
+  it("joins links to the live node objects and never leaves an end as an id", () => {
+    const first = reconcileGraph(empty, buildLayerGraph(cards, { kaizen: true, auxiliary: true, mode: "hub" }), 0)
+    const only = buildLayerGraph(cards, { ...on, mode: "hub" })
+    const during = reconcileGraph({ nodes: first.nodes, links: first.links }, only, 1000)
+    const after = reconcileGraph({ nodes: during.nodes, links: during.links }, only, 1000 + FADE_MS + 1)
+    for (const result of [first, during, after]) {
+      const nodes = new Set<unknown>(result.nodes)
+      expect(result.links.length).toBeGreaterThan(0)
+      for (const link of result.links) {
+        expect(typeof link.source).toBe("object")
+        expect(typeof link.target).toBe("object")
+        expect(nodes.has(link.source)).toBe(true)
+        expect(nodes.has(link.target)).toBe(true)
+      }
+    }
+  })
+
   it("does not report a change when nothing differs", () => {
     const wanted = buildLayerGraph(cards, { ...on, mode: "hub" })
     const first = reconcileGraph(empty, wanted, 0)
