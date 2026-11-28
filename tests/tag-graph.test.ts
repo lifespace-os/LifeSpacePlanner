@@ -99,9 +99,27 @@ describe("cardsFromWorkspace", () => {
       },
     }
     expect(cardsFromWorkspace(response)).toEqual([
-      { id: "a", title: "Run", hashtags: ["health", "morning"] },
-      { id: "b", title: "Loose", hashtags: [] },
-      { id: "c", title: "Mixed", hashtags: ["x"] },
+      { id: "a", title: "Run", hashtags: ["health", "morning"], source: "task" },
+      { id: "b", title: "Loose", hashtags: [], source: "task" },
+      { id: "c", title: "Mixed", hashtags: ["x"], source: "task" },
+    ])
+  })
+
+  it("also reads the whiteboard cards, so every card of the workspace is a candidate", () => {
+    const response = {
+      doc: {
+        notes: [
+          { id: "n1", text: "Dream trip\nmore", hashtags: ["dreams"] },
+          { id: "n2", text: "", details: { title: "Saved title" }, hashtags: ["#want", 5] },
+          { id: "n1", text: "duplicate", hashtags: [] },
+        ],
+        kanban: { cards: [{ id: "k1", title: "Task", hashtags: ["must"], columnId: "today" }] },
+      },
+    }
+    expect(cardsFromWorkspace(response)).toEqual([
+      { id: "n1", title: "Dream trip", hashtags: ["dreams"], source: "note" },
+      { id: "n2", title: "Saved title", hashtags: ["#want"], source: "note" },
+      { id: "k1", title: "Task", hashtags: ["must"], source: "task", columnId: "today" },
     ])
   })
 

@@ -1,9 +1,10 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import clsx from "clsx"
 import { ChevronLeft, ChevronRight, Scan, SlidersHorizontal, X } from "lucide-react"
 import { useLanguage } from "@/components/language-provider"
+import { Switch } from "@/components/ui/switch"
 import {
   GRAPH_FILTERS,
   KAIZEN_GROUP_IDS,
@@ -118,7 +119,20 @@ export function useGraphSettings() {
     })
   }, [])
 
-  return { settings, update, loaded }
+  /** Back to the defaults, keeping the panel folded or open as it is. */
+  const reset = useCallback(() => {
+    setSettings((previous) => {
+      const next = { ...DEFAULTS, collapsed: previous.collapsed }
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+      } catch {
+        // Not being able to save is not worth an error.
+      }
+      return next
+    })
+  }, [])
+
+  return { settings, update, reset, loaded }
 }
 
 type LegendEntry = { id: string; name: string; color: string }
@@ -221,42 +235,32 @@ function SwitchRow({
   swatch?: string
   onChange: (next: boolean) => void
 }) {
-  const id = `${label.replace(/\s+/g, "-").toLowerCase()}-label`
+  const switchId = useId()
+  const hintId = `${switchId}-hint`
   return (
-    <div className={clsx("flex min-h-11 items-start justify-between gap-3 py-1.5", disabled && "opacity-50")}>
-      <div className="min-w-0">
-        <p id={id} className="flex items-center gap-2 text-sm font-medium text-ink">
+    <div className="flex min-h-11 items-start justify-between gap-3 py-1.5">
+      <div className={clsx("min-w-0", disabled && "opacity-50")}>
+        <label
+          htmlFor={switchId}
+          className={clsx("flex items-center gap-2 text-sm font-medium text-ink", disabled ? "cursor-not-allowed" : "cursor-pointer")}
+        >
           {swatch && <span aria-hidden="true" className="size-3 shrink-0 rounded-full border border-ink/30" style={{ backgroundColor: swatch }} />}
           {label}
-        </p>
-        {hint && <p className="mt-0.5 text-xs leading-snug text-ink-soft">{hint}</p>}
+        </label>
+        {hint && (
+          <p id={hintId} className="mt-0.5 text-xs leading-snug text-ink-soft">
+            {hint}
+          </p>
+        )}
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={id}
-        aria-disabled={disabled || undefined}
-        onClick={() => {
-          if (!disabled) onChange(!checked)
-        }}
-        className="relative mt-0.5 flex h-9 w-12 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-      >
-        <span
-          aria-hidden="true"
-          className={clsx(
-            "relative h-6 w-11 rounded-full border transition-colors",
-            checked ? "border-ink bg-ink" : "border-line bg-card",
-          )}
-        >
-          <span
-            className={clsx(
-              "absolute top-0.5 size-4.5 rounded-full transition-transform",
-              checked ? "translate-x-5 bg-board" : "translate-x-0.5 bg-ink-soft",
-            )}
-          />
-        </span>
-      </button>
+      <Switch
+        id={switchId}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onChange}
+        aria-describedby={hint ? hintId : undefined}
+        className="mt-0.5"
+      />
     </div>
   )
 }
@@ -463,9 +467,58 @@ function PanelBody({ settings, onChange, legend, filterCounts, sphereLegend, sph
   )
 }
 
+const SWITCH_GAP_PX = 16
+
+/**
+ * Tells the round view switch where the panel starts, so the switch always sits 16px outside it. `--graph-toggle-right`
+ * follows the panel's own edge frame by frame while it folds or opens, so the two move together.
+ */
+function useToggleClearance(
+  aside: React.RefObject<HTMLElement | null>,
+  sheet: React.RefObject<HTMLElement | null>,
+  sheetOpen: boolean,
+) {
+  useEffect(() => {
+    const root = document.documentElement.style
+    const element = aside.current
+    const sync = () => {
+      const rect = element?.getBoundingClientRect()
+      if (!rect || rect.width === 0) root.removeProperty("--graph-toggle-right")
+      else root.setProperty("--graph-toggle-right", `${Math.max(0, document.documentElement.clientWidth - rect.left) + SWITCH_GAP_PX}px`)
+    }
+    sync()
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync)
+    if (element) observer?.observe(element)
+    window.addEventListener("resize", sync)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener("resize", sync)
+      root.removeProperty("--graph-toggle-right")
+    }
+  }, [aside])
+
+  useEffect(() => {
+    if (!sheetOpen) return
+    const root = document.documentElement.style
+    const element = sheet.current
+    const sync = () => {
+      const height = element?.getBoundingClientRect().height ?? 0
+      if (height > 0) root.setProperty("--graph-toggle-bottom", `${height + SWITCH_GAP_PX}px`)
+      else root.removeProperty("--graph-toggle-bottom")
+    }
+    sync()
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync)
+    if (element) observer?.observe(element)
+    return () => {
+      observer?.disconnect()
+      root.removeProperty("--graph-toggle-bottom")
+    }
+  }, [sheet, sheetOpen])
+}
+
 /**
  * The "Graph settings" panel on the right of the graph. On a wide screen it folds into a slim rail; on a phone it
- * is a sheet that a small round button opens. The bottom of both keeps clear of the round view switch.
+ * is a sheet that a small round button opens. The round view switch moves clear of both (see useToggleClearance).
  */
 export function GraphSettingsPanel(props: PanelProps) {
   const { t } = useLanguage()
@@ -473,6 +526,9 @@ export function GraphSettingsPanel(props: PanelProps) {
   const [sheetOpen, setSheetOpen] = useState(false)
   const openerRef = useRef<HTMLButtonElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
+  const asideRef = useRef<HTMLElement>(null)
+  const sheetRef = useRef<HTMLDivElement>(null)
+  useToggleClearance(asideRef, sheetRef, sheetOpen)
 
   useEffect(() => {
     if (!sheetOpen) return
@@ -489,9 +545,10 @@ export function GraphSettingsPanel(props: PanelProps) {
   return (
     <>
       <aside
+        ref={asideRef}
         aria-label={t("graph.settings.title")}
         className={clsx(
-          "hidden shrink-0 flex-col border-l border-line bg-card sm:flex",
+          "hidden shrink-0 flex-col overflow-hidden border-l border-line bg-card transition-[width] duration-200 ease-out motion-reduce:transition-none sm:flex",
           settings.collapsed ? "w-10 items-center" : "w-[17.5rem]",
         )}
       >
@@ -507,7 +564,7 @@ export function GraphSettingsPanel(props: PanelProps) {
             <ChevronLeft aria-hidden="true" className="size-5" />
           </button>
         ) : (
-          <>
+          <div className="flex h-full min-h-0 w-[17.5rem] shrink-0 flex-col">
             <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
               <h2 className="flex items-center gap-2 text-sm font-medium text-ink">
                 <SlidersHorizontal aria-hidden="true" className="size-4 text-ink-soft" />
@@ -524,10 +581,10 @@ export function GraphSettingsPanel(props: PanelProps) {
                 <ChevronRight aria-hidden="true" className="size-5" />
               </button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-28 pt-3">
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-3">
               <PanelBody {...props} />
             </div>
-          </>
+          </div>
         )}
       </aside>
 
@@ -546,6 +603,7 @@ export function GraphSettingsPanel(props: PanelProps) {
       )}
       {sheetOpen && (
         <div
+          ref={sheetRef}
           role="dialog"
           aria-label={t("graph.settings.title")}
           className="fixed inset-x-0 bottom-0 z-30 flex max-h-[70dvh] flex-col rounded-t-2xl border-t border-line bg-card shadow-lg sm:hidden"
@@ -568,7 +626,7 @@ export function GraphSettingsPanel(props: PanelProps) {
               <X aria-hidden="true" className="size-5" />
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(max(1.25rem,env(safe-area-inset-bottom))+5rem)] pt-3">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3">
             <PanelBody {...props} />
           </div>
         </div>

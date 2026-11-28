@@ -9,6 +9,7 @@ import {
   groupsOfTag,
   isKaizenTag,
   reconcileGraph,
+  withoutDangling,
   type GraphCard,
   type LiveGraph,
 } from "@/lib/tag-graph"
@@ -51,21 +52,82 @@ describe("KAIZEN_TAGS", () => {
 })
 
 describe("service tags and groups", () => {
-  it("hides service tags unless asked", () => {
+  const off = { kaizen: true, auxiliary: false, service: false } as const
+
+  it("shows a service tag that sits in an enabled group, with default settings", () => {
     const graph = buildLayerGraph(cards, { kaizen: true, auxiliary: false, mode: "hub" })
-    expect(graph.nodes.filter((node) => node.kind === "tag").map((node) => node.id)).toEqual(["tag:goals"])
+    expect(graph.nodes.filter((node) => node.kind === "tag").map((node) => node.id).sort()).toEqual(["tag:goals", "tag:must"])
   })
 
-  it("drops a card left with no visible tag when its group is off", () => {
-    const graph = buildLayerGraph(cards, { ...on, mode: "direct", groups: { planning: false } })
-    expect(graph.nodes).toEqual([])
+  it("hides a service tag whose groups are all off, until the service switch is on", () => {
+    const planningOff = { groups: { planning: false } } as const
+    expect(buildLayerGraph(cards, { ...off, ...planningOff, mode: "direct" }).nodes).toEqual([])
+    expect(buildLayerGraph(cards, { ...on, ...planningOff, mode: "direct" }).nodes.map((node) => node.id)).toEqual(["a", "b"])
   })
 
   it("keeps a tag shared by two groups while one of them is on", () => {
     const shared = [card("x", ["need"]), card("y", ["need"])]
-    const graph = buildLayerGraph(shared, { ...on, mode: "direct", groups: { planning: false } })
-    expect(graph.links).toHaveLength(1)
-    expect(buildLayerGraph(shared, { ...on, mode: "direct", groups: { planning: false, ikigai: false } }).links).toEqual([])
+    expect(buildLayerGraph(shared, { ...off, mode: "direct", groups: { planning: false } }).links).toHaveLength(1)
+    expect(buildLayerGraph(shared, { ...off, mode: "direct", groups: { planning: false, ikigai: false } }).links).toEqual([])
+  })
+})
+
+describe("tag matching with default settings", () => {
+  const defaults = { kaizen: true, auxiliary: false, mode: "hub" } as const
+  const sample = [
+    card("w", ["#Want"]),
+    card("d", ["Dreams", "health"]),
+    card("m", [" must "]),
+    card("dash", ["Life_Goal"]),
+    card("lat", ["wаnt"]),
+    card("plain", ["ai"]),
+  ]
+
+  it("shows every card that has a tag from an enabled group, and a hub for each tag", () => {
+    const graph = buildLayerGraph(sample, defaults)
+    expect(graph.nodes.filter((node) => node.kind === "card").map((node) => node.id)).toEqual(["w", "d", "m", "dash", "lat"])
+    const hubs = graph.nodes.filter((node) => node.kind === "tag").map((node) => node.id)
+    expect(hubs).toEqual(expect.arrayContaining(["tag:want", "tag:dreams", "tag:health", "tag:must", "tag:life-goal"]))
+  })
+
+  it("reads a Latin word typed with a Cyrillic lookalike as the same tag", () => {
+    const graph = buildLayerGraph(sample, defaults)
+    expect(graph.nodes.find((node) => node.id === "tag:want")!.degree).toBe(2)
+  })
+
+  it("treats dash, underscore and space as the same separator", () => {
+    expect(isKaizenTag("life goal")).toBe(true)
+    expect(isKaizenTag("LIFE_GOAL")).toBe(true)
+  })
+
+  it("never leaves a link to a node that was filtered out", () => {
+    const options = [
+      { ...defaults, filters: new Set(["mission"] as const) },
+      { ...defaults, groups: { planning: false } },
+      { ...defaults, mode: "direct" as const, filters: new Set(["project"] as const) },
+      { ...defaults, auxiliary: true, groups: { planning: false, ikigai: false, mission: false } },
+    ]
+    for (const option of options) {
+      const graph = buildLayerGraph(sample, option)
+      const ids = new Set(graph.nodes.map((node) => node.id))
+      for (const link of graph.links) {
+        expect(ids.has(link.source as string)).toBe(true)
+        expect(ids.has(link.target as string)).toBe(true)
+      }
+    }
+  })
+
+  it("drops links to missing nodes and repeated nodes", () => {
+    const result = withoutDangling(
+      [{ id: "a" }, { id: "a" }, { id: "b" }],
+      [
+        { source: "a", target: "b" },
+        { source: "a", target: "gone" },
+        { source: { id: "b" }, target: "b" },
+      ],
+    )
+    expect(result.nodes).toHaveLength(2)
+    expect(result.links).toEqual([{ source: "a", target: "b" }])
   })
 })
 

@@ -1,9 +1,45 @@
 import { SECTOR_COLORS } from "@/lib/board-data"
 import type { MessageKey } from "@/lib/i18n"
 
-/** One lower-case key per tag, so "Health" and "health" are the same tag. */
+/** Cyrillic letters that look like a Latin one. A word typed with a mix of the two scripts is read as Latin. */
+const LOOKALIKES: Readonly<Record<string, string>> = {
+  а: "a",
+  в: "b",
+  е: "e",
+  ё: "e",
+  к: "k",
+  м: "m",
+  н: "h",
+  о: "o",
+  р: "p",
+  с: "c",
+  т: "t",
+  у: "y",
+  х: "x",
+  і: "i",
+  ѕ: "s",
+  ј: "j",
+}
+
+const INVISIBLE = /[\u00ad\u200b-\u200d\u2060\ufeff]/g
+
+/**
+ * One key per tag, so every way of writing it is the same tag: "#Health", "health " and "ＨＥＡＬＴＨ" match, "life goal",
+ * "life_goal" and "Life-Goal" match, and "wаnt" typed with a Cyrillic "а" matches "want". A word written fully in
+ * Cyrillic is left as it is, so Russian tags keep their own letters.
+ */
 export function tagKey(tag: string): string {
-  return tag.trim().replace(/^#+/, "").toLowerCase()
+  const base = tag
+    .normalize("NFKC")
+    .replace(INVISIBLE, "")
+    .trim()
+    .replace(/^#+/, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+  if (!/[a-z]/.test(base) || !/[\u0400-\u04ff]/.test(base)) return base
+  return base.replace(/[\u0400-\u04ff]/g, (letter) => LOOKALIKES[letter] ?? letter)
 }
 
 export type KaizenGroupId = "planning" | "ikigai" | "mission"

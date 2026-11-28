@@ -30,7 +30,14 @@ export {
 } from "@/lib/tag-model"
 export type { GraphFilterId, KaizenGroupId, KaizenTagGroup } from "@/lib/tag-model"
 
-export type GraphCard = Pick<KanbanCard, "id" | "title"> & { hashtags?: string[]; columnId?: string }
+/** Where a graph card lives: a whiteboard card ("note") or a Kanban task. */
+export type GraphCardSource = "note" | "task"
+
+export type GraphCard = Pick<KanbanCard, "id" | "title"> & {
+  hashtags?: string[]
+  columnId?: string
+  source?: GraphCardSource
+}
 
 export type GraphNode = {
   id: string
@@ -97,30 +104,62 @@ export function overlayServerTags(local: GraphCard[], server: GraphCard[] | null
   })
 }
 
+const NOTE_TITLE_MAX = 120
+
+/** The name of a whiteboard card: the title saved in its task window, else the first line of its text. */
+function noteTitle(text: unknown, details: unknown): string {
+  const saved = (details as { title?: unknown } | null | undefined)?.title
+  if (typeof saved === "string" && saved.trim()) return saved.trim().slice(0, NOTE_TITLE_MAX)
+  if (typeof text !== "string") return ""
+  const line = text.split("\n").find((candidate) => candidate.trim())
+  return (line ?? "").trim().slice(0, NOTE_TITLE_MAX)
+}
+
+function stringTags(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((tag): tag is string => typeof tag === "string") : []
+}
+
 /**
- * The cards of a GET /api/workspace answer, with the hashtags the server holds right now. Only the fields the
- * graph needs are kept, and anything that is not a card with an id is skipped.
+ * Every card of a GET /api/workspace answer, with the hashtags the server holds right now: the whiteboard cards
+ * (`doc.notes`) and the Kanban tasks (`doc.kanban.cards`). Only the fields the graph needs are kept, anything that
+ * is not a card with an id is skipped, and an id that appears twice is kept once.
  */
 export function cardsFromWorkspace(response: unknown): GraphCard[] {
-  const doc = (response as { doc?: { kanban?: { cards?: unknown } } | null } | null)?.doc
-  const raw = doc?.kanban?.cards
-  if (!Array.isArray(raw)) return []
+  const doc = (response as { doc?: { notes?: unknown; kanban?: { cards?: unknown } } | null } | null)?.doc
   const cards: GraphCard[] = []
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue
-    const { id, title, hashtags, columnId } = item as {
-      id?: unknown
-      title?: unknown
-      hashtags?: unknown
-      columnId?: unknown
+  const seen = new Set<string>()
+
+  const notes: unknown = doc?.notes
+  if (Array.isArray(notes)) {
+    for (const item of notes) {
+      if (!item || typeof item !== "object") continue
+      const { id, text, details, hashtags } = item as { id?: unknown; text?: unknown; details?: unknown; hashtags?: unknown }
+      if (typeof id !== "string" || !id || seen.has(id)) continue
+      seen.add(id)
+      cards.push({ id, title: noteTitle(text, details), hashtags: stringTags(hashtags), source: "note" })
     }
-    if (typeof id !== "string" || !id) continue
-    cards.push({
-      id,
-      title: typeof title === "string" ? title : "",
-      hashtags: Array.isArray(hashtags) ? hashtags.filter((tag): tag is string => typeof tag === "string") : [],
-      ...(typeof columnId === "string" && columnId ? { columnId } : {}),
-    })
+  }
+
+  const tasks: unknown = doc?.kanban?.cards
+  if (Array.isArray(tasks)) {
+    for (const item of tasks) {
+      if (!item || typeof item !== "object") continue
+      const { id, title, hashtags, columnId } = item as {
+        id?: unknown
+        title?: unknown
+        hashtags?: unknown
+        columnId?: unknown
+      }
+      if (typeof id !== "string" || !id || seen.has(id)) continue
+      seen.add(id)
+      cards.push({
+        id,
+        title: typeof title === "string" ? title : "",
+        hashtags: stringTags(hashtags),
+        source: "task",
+        ...(typeof columnId === "string" && columnId ? { columnId } : {}),
+      })
+    }
   }
   return cards
 }
@@ -331,6 +370,8 @@ export type LayerNode = {
   /** For a card, its connections. For a hub, how many cards use the tag. */
   degree: number
   columnId: string | null
+  /** Whether a card is a whiteboard card or a Kanban task. Absent on a hub. */
+  source?: GraphCardSource
   /** The card carries at least one Kaizen tag, whether or not that layer is shown. Always false for a hub. */
   kaizen: boolean
   /** The life sphere of a Kaizen-marked card. Null for an unmarked card and for a hub. */
@@ -349,15 +390,17 @@ export const HUB_PREFIX = "tag:"
 type Visibility = Pick<LayerOptions, "kaizen" | "auxiliary" | "service" | "groups">
 
 /**
- * Whether a tag takes part in the graph. A Kaizen tag needs the Kaizen layer, at least one of its groups on, and,
- * for a service tag, the service switch. Any other tag needs the auxiliary layer.
+ * Whether a tag takes part in the graph. A Kaizen tag needs the Kaizen layer and is visible while at least one of
+ * its groups is on, service tag or not: want, must, need and task follow their group like any other tag. The
+ * service switch only matters for a service tag whose groups are all off: it keeps that tag in. Any other tag
+ * needs the auxiliary layer.
  */
 export function tagVisible(tag: string, options: Visibility): boolean {
   const groups = groupsOfTag(tag)
   if (groups.length === 0) return options.auxiliary
   if (!options.kaizen) return false
-  if (!options.service && isServiceTag(tag)) return false
-  return groups.some((id) => options.groups?.[id] !== false)
+  if (groups.some((id) => options.groups?.[id] !== false)) return true
+  return options.service === true && isServiceTag(tag)
 }
 
 /** The color of a tag's hub: its first enabled group's color for a Kaizen tag, its own paper color otherwise. */
@@ -391,6 +434,46 @@ export function countFilters(cards: GraphCard[], sectors: readonly Sector[] = []
  * tags if asked for). A card left with no visible tag is not drawn. With both layers off there is nothing to draw.
  */
 export function buildLayerGraph(cards: GraphCard[], options: LayerOptions): LayerGraph {
+  const seen = new Set<string>()
+  const unique = cards.filter((card) => {
+    if (!card || typeof card.id !== "string" || seen.has(card.id)) return false
+    seen.add(card.id)
+    return true
+  })
+  const graph = buildRawLayerGraph(unique, options)
+  return withoutDangling(graph.nodes, graph.links)
+}
+
+type EndRef = string | { id: string } | null | undefined
+
+const endName = (end: EndRef): string => (end == null ? "" : typeof end === "string" ? end : end.id)
+
+/**
+ * Nodes and links that always belong together: a node id appears once, and a link stays only while both of its
+ * ends are in the node list. The graph library throws on a link to a node it was not given, so everything handed to
+ * it goes through here.
+ */
+export function withoutDangling<N extends { id: string }, L extends { source: EndRef; target: EndRef }>(
+  nodes: readonly N[],
+  links: readonly L[],
+): { nodes: N[]; links: L[] } {
+  const ids = new Set<string>()
+  const keptNodes: N[] = []
+  for (const node of nodes) {
+    if (!node || typeof node.id !== "string" || ids.has(node.id)) continue
+    ids.add(node.id)
+    keptNodes.push(node)
+  }
+  const keptLinks = links.filter((link) => {
+    if (!link) return false
+    const from = endName(link.source)
+    const to = endName(link.target)
+    return from !== to && ids.has(from) && ids.has(to)
+  })
+  return { nodes: keptNodes, links: keptLinks }
+}
+
+function buildRawLayerGraph(cards: GraphCard[], options: LayerOptions): LayerGraph {
   const { kaizen, auxiliary, mode, filters, groups, sectors = [] } = options
   if (!kaizen && !auxiliary) return EMPTY_LAYER_GRAPH
 
@@ -423,11 +506,12 @@ export function buildLayerGraph(cards: GraphCard[], options: LayerOptions): Laye
     return {
       id: card.id,
       kind: "card",
-      title: card.title,
+      title: typeof card.title === "string" ? card.title : "",
       tags,
       color: displayColor(tags[0]!, groups),
       degree,
       columnId: card.columnId ?? null,
+      source: card.source ?? "task",
       kaizen: marked,
       sphere,
     }
@@ -717,7 +801,13 @@ export function reconcileGraph(
     fading = true
   }
 
-  return { nodes, links, changed, fading }
+  // d3's link force throws "node not found" for a link whose end is not in the node list, and that error takes
+  // the whole page down. Nodes and links are built from one filtered set above, but the check is cheap and the
+  // failure is fatal, so a link without both of its ends never leaves this function.
+  const complete = links.filter((link) => outIds.has(endId(link.source)) && outIds.has(endId(link.target)))
+  if (complete.length !== links.length) changed = true
+
+  return { nodes, links: complete, changed, fading }
 }
 
 /** 0 to 1 for something fading in, or 1 to 0 for something fading out. */

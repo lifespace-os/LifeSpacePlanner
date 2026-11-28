@@ -46,7 +46,7 @@ export function GraphViewToggle({ view, onChange }: Props) {
       onClick={() => onChange(toGraph ? "graph" : "board")}
       aria-label={label}
       title={label}
-      className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-40 flex size-14 items-center justify-center rounded-full border border-line bg-card text-ink shadow-lg transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none sm:right-6"
+      className="fixed bottom-[var(--graph-toggle-bottom,max(1.25rem,env(safe-area-inset-bottom)))] right-4 z-40 flex size-14 items-center justify-center rounded-full border border-line bg-card text-ink shadow-lg transition-[bottom,transform] duration-200 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none sm:right-[var(--graph-toggle-right,1.5rem)] sm:transition-transform"
     >
       <Icon aria-hidden="true" className="size-6" />
     </button>

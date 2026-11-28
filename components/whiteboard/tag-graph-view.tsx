@@ -9,6 +9,7 @@ import type { ForceGraphMethods, ForceGraphProps, LinkObject, NodeObject } from 
 import { CardEditor } from "@/components/kanban/card-editor"
 import { useKanban } from "@/components/kanban/kanban-provider"
 import { useLanguage } from "@/components/language-provider"
+import { GraphErrorBoundary } from "@/components/whiteboard/graph-error-boundary"
 import { GraphSettingsPanel, useGraphSettings } from "@/components/whiteboard/graph-settings"
 import { draftOf, sameDraft } from "@/lib/kanban-data"
 import { columnLabel } from "@/lib/kanban-names"
@@ -161,6 +162,14 @@ type Size = { width: number; height: number }
  * focus. It fills its parent, which must have a definite height.
  */
 export function TagGraphView() {
+  return (
+    <GraphErrorBoundary>
+      <TagGraphCanvas />
+    </GraphErrorBoundary>
+  )
+}
+
+function TagGraphCanvas() {
   const { t } = useLanguage()
   const palette = usePalette()
   const { cards: localCards, columnsByBoard, openId, openCard, closeCard, drafts, editDraft, revertDraft, saveDraft } =
@@ -228,7 +237,13 @@ export function TagGraphView() {
   const sizeRef = useRef(sizeByDegree)
 
   const fit = useCallback((duration: number) => {
-    graphRef.current?.zoomToFit(duration, FIT_PADDING)
+    // Nothing to frame in an empty graph, and the library has nothing to measure.
+    if (liveRef.current.nodes.length === 0) return
+    try {
+      graphRef.current?.zoomToFit(duration, FIT_PADDING)
+    } catch (error) {
+      console.error("[graph] zoomToFit failed", error)
+    }
   }, [])
 
   const scheduleFit = useCallback(
