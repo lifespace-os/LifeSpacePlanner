@@ -1,4 +1,5 @@
-import { SECTOR_COLORS } from "@/lib/board-data"
+import { SECTOR_COLORS, sectorTag, type Sector } from "@/lib/board-data"
+import type { MessageKey } from "@/lib/i18n"
 import type { KanbanCard } from "@/lib/kanban-data"
 
 export type GraphCard = Pick<KanbanCard, "id" | "title"> & { hashtags?: string[]; columnId?: string }
@@ -196,6 +197,126 @@ export function isKaizenTag(tag: string): boolean {
   return KAIZEN_KEYS.has(tagKey(tag))
 }
 
+/** A life sphere as the graph shows it: a color, and a name (or, for the built-in ones, a translated label). */
+export type SphereRef = { id: string; name: string; color: string; labelKey?: MessageKey }
+
+const FALLBACK_SPHERE_LIST: { label: string; labelKey: MessageKey }[] = [
+  { label: "Health", labelKey: "graph.sphere.health" },
+  { label: "Family & Relationships", labelKey: "graph.sphere.family" },
+  { label: "Career & Projects", labelKey: "graph.sphere.career" },
+  { label: "Finance & Business", labelKey: "graph.sphere.finance" },
+  { label: "Growth & Learning", labelKey: "graph.sphere.growth" },
+  { label: "Home & Environment", labelKey: "graph.sphere.home" },
+  { label: "Leisure & Experiences", labelKey: "graph.sphere.leisure" },
+]
+
+/** The seven fallback spheres, each with one fixed color of the sector palette. */
+const FALLBACK_SPHERES: ReadonlyMap<string, SphereRef> = new Map(
+  FALLBACK_SPHERE_LIST.map(({ label, labelKey }, index): [string, SphereRef] => [
+    label,
+    { id: `topic:${label}`, name: label, color: SECTOR_COLORS[index]!, labelKey },
+  ]),
+)
+
+/** A Kaizen-marked card that fits no sphere. Warm taupe, apart from the sector palette and from the gray of unmarked cards. */
+export const OTHER_SPHERE: SphereRef = { id: "other", name: "Other", color: "#b89f7a", labelKey: "graph.sphere.other" }
+
+/** Topic tags that are not sphere names, and the sphere each one belongs to. Used only when no active sector tag matches. */
+export const LIFE_SPHERE_TOPIC_MAP: Readonly<Record<string, string>> = {
+  здоровье: "Health",
+  спорт: "Health",
+  пептиды: "Health",
+  семья: "Family & Relationships",
+  отношения: "Family & Relationships",
+  аня: "Family & Relationships",
+  работа: "Career & Projects",
+  разработка: "Career & Projects",
+  lifespace: "Career & Projects",
+  ai: "Career & Projects",
+  telegram: "Career & Projects",
+  бизнес: "Finance & Business",
+  финансы: "Finance & Business",
+  обучение: "Growth & Learning",
+  исследование: "Growth & Learning",
+  дом: "Home & Environment",
+  авто: "Home & Environment",
+  путешествия: "Leisure & Experiences",
+  ритуал: "Leisure & Experiences",
+}
+
+const sectorRef = (sector: Sector): SphereRef => ({ id: `sector:${sector.id}`, name: sector.name, color: sector.color })
+
+/**
+ * The sphere of a card that carries Kaizen markup. An active sector wins when the card has its tag (the tag a card
+ * gets when dropped on that sphere); next comes the topic map, where a sector of the same name keeps its own color;
+ * a card that fits neither is "Other".
+ */
+export function cardSphere(tags: readonly string[], sectors: readonly Sector[] = []): SphereRef {
+  const keys = tags.map(tagKey)
+  const wanted = new Set(keys.flatMap((key) => [key, sectorTag(key)]))
+  for (const sector of sectors) {
+    const tag = sectorTag(sector.name)
+    if (tag && wanted.has(tag)) return sectorRef(sector)
+  }
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(LIFE_SPHERE_TOPIC_MAP, key)) continue
+    const label = LIFE_SPHERE_TOPIC_MAP[key]!
+    const same = sectors.find((sector) => sector.name.trim().toLowerCase() === label.toLowerCase())
+    if (same) return sectorRef(same)
+    const fallback = FALLBACK_SPHERES.get(label)
+    if (fallback) return fallback
+  }
+  return OTHER_SPHERE
+}
+
+/** The active life spheres of a GET /api/workspace answer: doc.board.sectorLists[doc.board.sphereSetId]. */
+export function sectorsFromWorkspace(response: unknown): Sector[] {
+  const board = (response as { doc?: { board?: { sectorLists?: unknown; sphereSetId?: unknown } | null } | null } | null)?.doc
+    ?.board
+  const lists = board?.sectorLists
+  const setId = board?.sphereSetId
+  if (!lists || typeof lists !== "object" || typeof setId !== "string") return []
+  const raw = (lists as Record<string, unknown>)[setId]
+  if (!Array.isArray(raw)) return []
+  const sectors: Sector[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue
+    const { id, name, color } = item as { id?: unknown; name?: unknown; color?: unknown }
+    if (typeof id !== "string" || !id || typeof name !== "string") continue
+    sectors.push({
+      id,
+      name,
+      color: (typeof color === "string" && color.startsWith("#") ? color : SECTOR_COLORS[sectors.length % SECTOR_COLORS.length]) as Sector["color"],
+    })
+  }
+  return sectors
+}
+
+export type SphereLegendEntry = SphereRef & { count: number }
+
+/** The spheres present among the cards, with how many cards each holds, and how many carry no Kaizen markup. */
+export function sphereLegend(nodes: readonly { kind: "card" | "tag"; kaizen: boolean; sphere: SphereRef | null }[]): {
+  entries: SphereLegendEntry[]
+  noKaizen: number
+} {
+  const counts = new Map<string, SphereLegendEntry>()
+  let noKaizen = 0
+  for (const node of nodes) {
+    if (node.kind !== "card") continue
+    if (!node.kaizen || !node.sphere) {
+      noKaizen += 1
+      continue
+    }
+    const entry = counts.get(node.sphere.id)
+    if (entry) entry.count += 1
+    else counts.set(node.sphere.id, { ...node.sphere, count: 1 })
+  }
+  const entries = [...counts.values()].sort(
+    (a, b) => Number(a.id === OTHER_SPHERE.id) - Number(b.id === OTHER_SPHERE.id) || b.count - a.count || a.name.localeCompare(b.name),
+  )
+  return { entries, noKaizen }
+}
+
 /** "hub": every tag in use is a node and cards link to it. "direct": one line per pair of cards sharing a tag. */
 export type GraphMode = "hub" | "direct"
 
@@ -205,6 +326,8 @@ export type LayerOptions = {
   mode: GraphMode
   /** Chip filter: when not empty, only cards carrying one of these enabled tags are kept. */
   onlyTags?: ReadonlySet<string>
+  /** The active life spheres, for telling which sphere a card belongs to. */
+  sectors?: readonly Sector[]
 }
 
 export type LayerNode = {
@@ -218,6 +341,10 @@ export type LayerNode = {
   /** For a card, its connections. For a hub, how many cards use the tag. */
   degree: number
   columnId: string | null
+  /** The card carries at least one Kaizen tag, whether or not that layer is shown. Always false for a hub. */
+  kaizen: boolean
+  /** The life sphere of a Kaizen-marked card. Null for an unmarked card and for a hub. */
+  sphere: SphereRef | null
 }
 
 export type LayerGraph = {
@@ -243,13 +370,20 @@ export function countLayerTags(cards: GraphCard[], layers: Pick<LayerOptions, "k
  * enabled tag still shows, unconnected. With both layers off there is nothing to draw.
  */
 export function buildLayerGraph(cards: GraphCard[], options: LayerOptions): LayerGraph {
-  const { kaizen, auxiliary, mode, onlyTags } = options
+  const { kaizen, auxiliary, mode, onlyTags, sectors = [] } = options
   if (!kaizen && !auxiliary) return EMPTY_LAYER_GRAPH
 
   const kept = cards
     .map((card) => {
       const all = uniqueTags(card.hashtags)
-      return { card, all, tags: all.filter((tag) => layerEnabled(tag, options)) }
+      const marked = all.some(isKaizenTag)
+      return {
+        card,
+        all,
+        tags: all.filter((tag) => layerEnabled(tag, options)),
+        marked,
+        sphere: marked ? cardSphere(all, sectors) : null,
+      }
     })
     .filter(({ tags }) => !onlyTags || onlyTags.size === 0 || tags.some((tag) => onlyTags.has(tagKey(tag))))
 
@@ -263,7 +397,7 @@ export function buildLayerGraph(cards: GraphCard[], options: LayerOptions): Laye
     }
   })
 
-  const cardNode = ({ card, all, tags }: (typeof kept)[number], degree: number): LayerNode => {
+  const cardNode = ({ card, all, tags, marked, sphere }: (typeof kept)[number], degree: number): LayerNode => {
     const first = tags[0] ?? all[0]
     return {
       id: card.id,
@@ -273,6 +407,8 @@ export function buildLayerGraph(cards: GraphCard[], options: LayerOptions): Laye
       color: first ? tagColor(first) : null,
       degree,
       columnId: card.columnId ?? null,
+      kaizen: marked,
+      sphere,
     }
   }
 
@@ -285,6 +421,8 @@ export function buildLayerGraph(cards: GraphCard[], options: LayerOptions): Laye
       color: tagColor(entry.tag),
       degree: entry.members.length,
       columnId: null,
+      kaizen: false,
+      sphere: null,
     }))
     const links: GraphLink[] = []
     for (const [key, entry] of holders) {
@@ -364,7 +502,13 @@ export const FADE_MS = 300
 
 export type Positioned = { x?: number; y?: number; vx?: number; vy?: number; fx?: number; fy?: number }
 
-export type LiveNode = LayerNode & Positioned & { appearedAt: number; leavingAt: number | null }
+/** "hover" is the node (or link end) the pointer is on; "neighbour" is what is joined to it. */
+export type HighlightRole = "hover" | "neighbour"
+
+/** How far an item is lit, 0 to 1, eased towards `hlTo` while the canvas draws. */
+export type Highlight = { hl?: number; hlTo?: number; hlRole?: HighlightRole }
+
+export type LiveNode = LayerNode & Positioned & Highlight & { appearedAt: number; leavingAt: number | null }
 
 /** The graph library swaps the ids in a link for the node objects once it has laid them out. */
 export type LiveLink = {
@@ -374,9 +518,35 @@ export type LiveLink = {
   shared: number
   appearedAt: number
   leavingAt: number | null
-}
+} & Highlight
 
 export type LiveGraph = { nodes: LiveNode[]; links: LiveLink[] }
+
+/**
+ * For each node, the nodes it is joined to and the links that touch it, worked out once per graph so that a hover
+ * reads only the hovered node's own links instead of scanning all of them.
+ */
+export function buildAdjacency<L extends { source: string | { id: string }; target: string | { id: string } }>(
+  links: readonly L[],
+): { neighbours: Map<string, Set<string>>; incident: Map<string, L[]> } {
+  const neighbours = new Map<string, Set<string>>()
+  const incident = new Map<string, L[]>()
+  const touch = (from: string, to: string, link: L) => {
+    let set = neighbours.get(from)
+    if (!set) neighbours.set(from, (set = new Set()))
+    set.add(to)
+    let list = incident.get(from)
+    if (!list) incident.set(from, (list = []))
+    list.push(link)
+  }
+  for (const link of links) {
+    const source = typeof link.source === "string" ? link.source : link.source.id
+    const target = typeof link.target === "string" ? link.target : link.target.id
+    touch(source, target, link)
+    touch(target, source, link)
+  }
+  return { neighbours, incident }
+}
 
 export type Reconciled = LiveGraph & {
   /** Something was added, removed or revived, so the layout should be nudged. */

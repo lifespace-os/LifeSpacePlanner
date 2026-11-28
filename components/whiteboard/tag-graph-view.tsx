@@ -14,6 +14,7 @@ import { draftOf, sameDraft } from "@/lib/kanban-data"
 import { columnLabel } from "@/lib/kanban-names"
 import {
   FADE_MS,
+  buildAdjacency,
   buildLayerGraph,
   cardsFromWorkspace,
   collideRadius,
@@ -28,8 +29,11 @@ import {
   layerEnabled,
   linkWidth,
   reconcileGraph,
+  sectorsFromWorkspace,
+  sphereLegend as buildSphereLegend,
   tagKey,
   truncateTitle,
+  type HighlightRole,
   type LayerGraph,
   type LiveGraph,
   type LiveLink,
@@ -64,6 +68,25 @@ const SOFT_DECAY = 0.15
 /** The wrapper's types leave this engine setting out, though the method exists on the instance. */
 const setAlphaDecay = (graph: ForceGraphMethods<FlatNode, FlatLink>, decay: number) =>
   (graph as unknown as { d3AlphaDecay: (value: number) => unknown }).d3AlphaDecay(decay)
+
+/** How long a node, link or the dimming takes to come on or go off when the pointer moves. */
+const HIGHLIGHT_MS = 200
+/** How much of its opacity an item keeps while something else is highlighted. */
+const DIMMED = 0.2
+const HIGHLIGHT_LINK_WIDTH = 4.5
+const PARTICLES = 4
+/** Neighbours of the hovered node get this ring, the hovered node gets the theme accent. */
+const NEIGHBOUR_RING = "#e08a2e"
+
+const smooth = (value: number | undefined) => {
+  const v = value ?? 0
+  return v * v * (3 - 2 * v)
+}
+
+const approach = (from: number, to: number, step: number) => (from < to ? Math.min(to, from + step) : Math.max(to, from - step))
+
+/** What the pointer is on: a node, or a link given by the ids of its two ends. */
+type HoverTarget = { kind: "node"; id: string } | { kind: "link"; source: string; target: string }
 
 const fetchWorkspace = async (url: string): Promise<unknown> => {
   const response = await fetch(url, { cache: "no-store" })
@@ -146,7 +169,9 @@ export function TagGraphView() {
   const frameRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<ForceGraphMethods<FlatNode, FlatLink> | null>(null)
   const [size, setSize] = useState<Size>({ width: 0, height: 0 })
-  const [hoverId, setHoverId] = useState<string | null>(null)
+  const [hoverLive, setHoverLive] = useState(false)
+  const [hoverKey, setHoverKey] = useState(0)
+  const [sphereFocus, setSphereFocus] = useState<string | null>(null)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [animating, setAnimating] = useState(false)
 
@@ -156,6 +181,7 @@ export function TagGraphView() {
     keepPreviousData: true,
   })
   const cards = useMemo(() => (data === undefined ? null : cardsFromWorkspace(data)), [data])
+  const sectors = useMemo(() => (data === undefined ? [] : sectorsFromWorkspace(data)), [data])
 
   const tags = useMemo(() => countLayerTags(cards ?? [], settings), [cards, settings])
   const onlyKey = [...selected]
@@ -171,21 +197,15 @@ export function TagGraphView() {
             auxiliary: settings.auxiliary,
             mode: settings.mode,
             onlyTags: new Set(onlyKey ? onlyKey.split(",") : []),
+            sectors,
           })
         : EMPTY_GRAPH,
-    [loaded, cards, settings.kaizen, settings.auxiliary, settings.mode, onlyKey],
+    [loaded, cards, sectors, settings.kaizen, settings.auxiliary, settings.mode, onlyKey],
   )
 
-  const neighbours = useMemo(() => {
-    const map = new Map<string, Set<string>>()
-    for (const link of layerGraph.links) {
-      if (!map.has(link.source)) map.set(link.source, new Set())
-      if (!map.has(link.target)) map.set(link.target, new Set())
-      map.get(link.source)!.add(link.target)
-      map.get(link.target)!.add(link.source)
-    }
-    return map
-  }, [layerGraph])
+  const sphereInfo = useMemo(() => buildSphereLegend(layerGraph.nodes), [layerGraph])
+  const focusedSphere =
+    settings.nodeColor === "sphere" && sphereInfo.entries.some((entry) => entry.id === sphereFocus) ? sphereFocus : null
 
   const legend = useMemo(() => {
     const used = new Set(layerGraph.nodes.map((node) => node.columnId))
@@ -355,24 +375,147 @@ export function TagGraphView() {
     scheduleFit(350)
   }, [sizeByDegree, settings.mode, tuneForces, soften, scheduleFit])
 
-  const focusId = hoverId
-  const lit = useMemo(() => {
-    if (!focusId) return null
-    return new Set([focusId, ...(neighbours.get(focusId) ?? [])])
-  }, [focusId, neighbours])
+  // Hover highlight. Each node and link carries `hl` (how lit it is now) and `hlTo` (where it is heading); one
+  // animation-frame loop moves them, and the canvas only reads them. Only the hovered node's own links are
+  // touched on a hover, and the simulation is never restarted.
+  const index = useMemo(
+    () => ({ ...buildAdjacency(graphData.links), byId: new Map(graphData.nodes.map((node) => [node.id, node])) }),
+    [graphData],
+  )
+  const indexRef = useRef(index)
+  const targetRef = useRef<HoverTarget | null>(null)
+  const litRef = useRef<{ nodes: Map<LiveNode, HighlightRole>; links: Set<LiveLink> }>({ nodes: new Map(), links: new Set() })
+  const trackedRef = useRef(new Set<LiveNode | LiveLink>())
+  const dimRef = useRef({ value: 0, target: 0 })
+  const easeFrame = useRef(0)
+  const easeLast = useRef(0)
+  const labelRef = useRef<string | null>(null)
+  const enabledRef = useRef(settings.hoverHighlight)
+
+  const ease = useCallback(function step(now: number) {
+    const amount = Math.min(now - easeLast.current, 50) / HIGHLIGHT_MS
+    easeLast.current = now
+    const dim = dimRef.current
+    dim.value = approach(dim.value, dim.target, amount)
+    let busy = dim.value !== dim.target
+    for (const item of trackedRef.current) {
+      const to = item.hlTo ?? 0
+      const value = approach(item.hl ?? 0, to, amount)
+      item.hl = value
+      if (value !== to) busy = true
+      else if (to === 0) trackedRef.current.delete(item)
+    }
+    if (busy) {
+      easeFrame.current = requestAnimationFrame(step)
+      return
+    }
+    easeFrame.current = 0
+    pulse(120)
+    if (!targetRef.current) setHoverLive(false)
+  }, [pulse])
+
+  const applyTarget = useCallback(
+    (requested: HoverTarget | null) => {
+      const target = enabledRef.current ? requested : null
+      targetRef.current = target
+      const found = indexRef.current
+      const nodes = new Map<LiveNode, HighlightRole>()
+      const links = new Set<LiveLink>()
+      if (target?.kind === "node") {
+        const node = found.byId.get(target.id)
+        if (node) {
+          nodes.set(node, "hover")
+          for (const id of found.neighbours.get(node.id) ?? []) {
+            const other = found.byId.get(id)
+            if (other) nodes.set(other, "neighbour")
+          }
+          for (const link of found.incident.get(node.id) ?? []) links.add(link)
+        }
+      } else if (target?.kind === "link") {
+        const link = found.incident.get(target.source)?.find((candidate) => {
+          const from = endId(candidate.source as string | FlatNode)
+          const to = endId(candidate.target as string | FlatNode)
+          return (from === target.source && to === target.target) || (from === target.target && to === target.source)
+        })
+        if (link) {
+          links.add(link)
+          for (const id of [target.source, target.target]) {
+            const end = found.byId.get(id)
+            if (end) nodes.set(end, "hover")
+          }
+        }
+      }
+      const previous = litRef.current
+      if (previous.nodes.size === 0 && nodes.size === 0) return
+      for (const node of previous.nodes.keys()) if (!nodes.has(node)) node.hlTo = 0
+      for (const link of previous.links) if (!links.has(link)) link.hlTo = 0
+      for (const [node, role] of nodes) {
+        node.hlTo = 1
+        node.hlRole = role
+        trackedRef.current.add(node)
+      }
+      for (const link of links) {
+        link.hlTo = 1
+        trackedRef.current.add(link)
+      }
+      litRef.current = { nodes, links }
+      dimRef.current.target = nodes.size > 0 ? 1 : 0
+      if (nodes.size > 0) setHoverLive(true)
+      setHoverKey((key) => key + 1)
+      if (!easeFrame.current) {
+        easeLast.current = performance.now()
+        easeFrame.current = requestAnimationFrame(ease)
+      }
+    },
+    [ease],
+  )
+
+  // A refreshed graph has new link objects; light them again for whatever the pointer is still on.
+  useEffect(() => {
+    indexRef.current = index
+    if (targetRef.current) applyTarget(targetRef.current)
+  }, [index, applyTarget])
+
+  useEffect(() => {
+    enabledRef.current = settings.hoverHighlight
+    if (!settings.hoverHighlight) applyTarget(null)
+  }, [settings.hoverHighlight, applyTarget])
+
+  useEffect(() => () => cancelAnimationFrame(easeFrame.current), [])
+
+  const mutedFill = useMemo(() => withAlpha(palette.soft, 0.6), [palette.soft])
+  const nodeFill = useCallback(
+    (node: FlatNode) => {
+      if (settings.nodeColor === "column") return columnColors.get(node.columnId ?? "") ?? palette.soft
+      if (settings.nodeColor === "sphere") return node.kaizen && node.sphere ? node.sphere.color : mutedFill
+      return node.color ?? palette.soft
+    },
+    [settings.nodeColor, columnColors, palette.soft, mutedFill],
+  )
 
   const paintNode = useCallback(
     (node: NodeObject<FlatNode>, context: CanvasRenderingContext2D, scale: number) => {
       if (node.x === undefined || node.y === undefined) return
       const fade = fadeOf(node, Date.now())
       if (fade <= 0) return
-      const dimmed = lit !== null && !lit.has(node.id)
-      const base = (dimmed ? 0.15 : 1) * fade
-      const hovered = node.id === focusId
+      const glow = smooth(node.hl)
+      const outOfSphere = focusedSphere !== null && node.kind === "card" && node.sphere?.id !== focusedSphere
+      const base = fade * (1 - dimRef.current.value * (1 - glow) * (1 - DIMMED)) * (outOfSphere ? 0.25 : 1)
+      const hovered = node.hlRole === "hover" && glow > 0.5
+      const named = node.id === labelRef.current
+      const ringColor = node.hlRole === "hover" ? palette.accent : NEIGHBOUR_RING
 
       if (node.kind === "tag") {
         const halfWidth = hubHalfWidth(node.title)
         const halfHeight = hubHalfHeight(node.degree)
+        if (glow > 0.02) {
+          const pad = 4 + 2 / scale
+          pillPath(context, node.x - halfWidth - pad, node.y - halfHeight - pad, (halfWidth + pad) * 2, (halfHeight + pad) * 2)
+          context.globalAlpha = fade * glow
+          context.lineWidth = Math.max(1.5, 2.5 / scale)
+          context.strokeStyle = ringColor
+          context.stroke()
+        }
         pillPath(context, node.x - halfWidth, node.y - halfHeight, halfWidth * 2, halfHeight * 2)
         context.globalAlpha = base
         context.fillStyle = node.color ?? palette.soft
@@ -392,24 +535,31 @@ export function TagGraphView() {
       }
 
       const radius = drawRadius(node, sizeByDegree)
-      const color = settings.colorByColumn ? (columnColors.get(node.columnId ?? "") ?? palette.soft) : (node.color ?? palette.soft)
+      if (glow > 0.02) {
+        context.globalAlpha = fade * glow
+        context.beginPath()
+        context.arc(node.x, node.y, radius * 1.4, 0, 2 * Math.PI)
+        context.lineWidth = Math.max(1.5, 2.5 / scale)
+        context.strokeStyle = ringColor
+        context.stroke()
+      }
       context.globalAlpha = base
       context.beginPath()
       context.arc(node.x, node.y, radius, 0, 2 * Math.PI)
-      context.fillStyle = color
+      context.fillStyle = nodeFill(node)
       context.fill()
       context.lineWidth = (hovered ? 2.5 : 1) / scale
       context.strokeStyle = hovered ? palette.accent : palette.ink
-      if (!hovered) context.globalAlpha = base * (dimmed ? 0.7 : 0.35)
+      if (!hovered) context.globalAlpha = base * 0.35
       context.stroke()
       context.globalAlpha = base
 
-      if (hovered || (lit?.has(node.id) ?? false) || scale >= 1.6) {
+      if (hovered || named || glow > 0.5 || scale >= 1.6) {
         const fontSize = 12 / scale
         context.font = `${fontSize}px ui-sans-serif, system-ui, sans-serif`
         context.textAlign = "center"
         context.textBaseline = "top"
-        const text = hovered ? node.title : truncateTitle(node.title)
+        const text = hovered || named ? node.title : truncateTitle(node.title)
         const width = context.measureText(text).width
         const top = node.y + radius + 2 / scale
         context.fillStyle = palette.board
@@ -421,7 +571,7 @@ export function TagGraphView() {
       }
       context.globalAlpha = 1
     },
-    [palette, lit, focusId, sizeByDegree, settings.colorByColumn, columnColors],
+    [palette, sizeByDegree, nodeFill, focusedSphere],
   )
 
   const paintHitArea = useCallback(
@@ -444,19 +594,30 @@ export function TagGraphView() {
   const linkTables = useMemo(
     () => ({
       rest: alphaSteps(palette.soft, 0.45),
-      faded: alphaSteps(palette.soft, 0.04),
       lit: alphaSteps(palette.accent, 0.9),
     }),
     [palette],
   )
   const linkColor = useCallback(
     (link: LinkObject<FlatNode, FlatLink>) => {
-      const step = Math.round(fadeOf(link, Date.now()) * 10)
-      if (!focusId) return linkTables.rest[step]!
-      const touching = endId(link.source as string | FlatNode) === focusId || endId(link.target as string | FlatNode) === focusId
-      return (touching ? linkTables.lit : linkTables.faded)[step]!
+      const fade = fadeOf(link, Date.now())
+      const glow = smooth(link.hl)
+      if (glow >= 0.5) return linkTables.lit[Math.round(fade * glow * 10)]!
+      const keep = 1 - dimRef.current.value * (1 - glow) * (1 - DIMMED)
+      return linkTables.rest[Math.round(fade * keep * 10)]!
     },
-    [focusId, linkTables],
+    [linkTables],
+  )
+  const linkThickness = useCallback((link: LinkObject<FlatNode, FlatLink>) => {
+    const base = linkWidth(link.shared)
+    return base + Math.max(0, HIGHLIGHT_LINK_WIDTH - base) * smooth(link.hl)
+  }, [])
+
+  // The library creates a link's particles only when this accessor is replaced, so it changes with every hover.
+  const particleCount = useMemo(
+    () => (link: LinkObject<FlatNode, FlatLink>) => (link.hlTo === 1 ? PARTICLES : 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hoverKey],
   )
 
   const paintLinkLabel = useCallback(
@@ -465,9 +626,9 @@ export function TagGraphView() {
       const { source, target } = link
       if (typeof source !== "object" || typeof target !== "object") return
       if (source.x === undefined || source.y === undefined || target.x === undefined || target.y === undefined) return
-      const touching = focusId !== null && (source.id === focusId || target.id === focusId)
-      if (scale < 1.2 && !touching) return
-      if (focusId !== null && !touching) return
+      const lit = smooth(link.hl) > 0.5
+      if (scale < 1.2 && !lit) return
+      if (dimRef.current.value > 0.5 && !lit) return
       const fade = fadeOf(link, Date.now())
       if (fade <= 0) return
       const text = String(link.shared)
@@ -490,7 +651,7 @@ export function TagGraphView() {
       context.fillText(text, x, y + 0.5 / scale)
       context.globalAlpha = 1
     },
-    [settings.showShared, settings.mode, focusId, palette],
+    [settings.showShared, settings.mode, palette],
   )
 
   const toggleTag = (tag: string) =>
@@ -526,7 +687,12 @@ export function TagGraphView() {
               nodeCanvasObjectMode={() => "replace"}
               nodePointerAreaPaint={paintHitArea}
               linkColor={linkColor}
-              linkWidth={(link) => linkWidth(link.shared)}
+              linkWidth={linkThickness}
+              linkHoverPrecision={6}
+              linkDirectionalParticles={particleCount}
+              linkDirectionalParticleWidth={4}
+              linkDirectionalParticleSpeed={0.008}
+              linkDirectionalParticleColor={() => palette.accent}
               linkCanvasObject={paintLinkLabel}
               linkCanvasObjectMode={() => "after"}
               minZoom={0.1}
@@ -536,13 +702,24 @@ export function TagGraphView() {
               cooldownTime={6000}
               d3AlphaDecay={SETTLED_DECAY}
               d3VelocityDecay={0.3}
-              autoPauseRedraw={!animating}
+              autoPauseRedraw={!animating && !hoverLive}
               enableNodeDrag
               enableZoomInteraction
               enablePanInteraction
               onNodeHover={(node) => {
-                setHoverId(node ? node.id : null)
-                pulse(200)
+                labelRef.current = node ? node.id : null
+                if (!enabledRef.current) {
+                  pulse(200)
+                  return
+                }
+                if (node) applyTarget({ kind: "node", id: node.id })
+                else if (targetRef.current?.kind !== "link") applyTarget(null)
+              }}
+              onLinkHover={(link) => {
+                if (!enabledRef.current) return
+                if (link) {
+                  applyTarget({ kind: "link", source: endId(link.source as string | FlatNode), target: endId(link.target as string | FlatNode) })
+                } else if (targetRef.current?.kind === "link") applyTarget(null)
               }}
               onNodeClick={(node) => {
                 if (node.kind === "card") openCard(node.id)
@@ -640,7 +817,15 @@ export function TagGraphView() {
         )}
       </div>
 
-      <GraphSettingsPanel settings={settings} onChange={update} legend={legend} onFit={() => fit(FIT_MS)} />
+      <GraphSettingsPanel
+        settings={settings}
+        onChange={update}
+        legend={legend}
+        sphereLegend={sphereInfo}
+        sphereFocus={focusedSphere}
+        onSphereFocus={setSphereFocus}
+        onFit={() => fit(FIT_MS)}
+      />
     </div>
   )
 }

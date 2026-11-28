@@ -1,28 +1,35 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import clsx from "clsx"
 import { ChevronLeft, ChevronRight, Scan, SlidersHorizontal, X } from "lucide-react"
 import { useLanguage } from "@/components/language-provider"
-import type { GraphMode } from "@/lib/tag-graph"
+import type { GraphMode, SphereLegendEntry } from "@/lib/tag-graph"
+
+/** What colors a card node: the first tag, the column the card sits in, or its life sphere. */
+export type NodeColorMode = "default" | "column" | "sphere"
 
 export type GraphSettings = {
   kaizen: boolean
   auxiliary: boolean
   mode: GraphMode
   showShared: boolean
-  colorByColumn: boolean
+  nodeColor: NodeColorMode
   sizeByDegree: boolean
+  hoverHighlight: boolean
   collapsed: boolean
 }
+
+type FlagKey = "kaizen" | "auxiliary" | "showShared" | "sizeByDegree" | "hoverHighlight" | "collapsed"
 
 const DEFAULTS: GraphSettings = {
   kaizen: true,
   auxiliary: false,
   mode: "hub",
   showShared: true,
-  colorByColumn: false,
+  nodeColor: "default",
   sizeByDegree: true,
+  hoverHighlight: true,
   collapsed: false,
 }
 
@@ -30,14 +37,22 @@ const STORAGE_KEY = "kaizen.graph.settings"
 
 function sanitize(raw: unknown): GraphSettings {
   const value = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>
-  const flag = (key: keyof GraphSettings) => (typeof value[key] === "boolean" ? (value[key] as boolean) : (DEFAULTS[key] as boolean))
+  const flag = (key: FlagKey) => (typeof value[key] === "boolean" ? (value[key] as boolean) : DEFAULTS[key])
+  // Older saves had a single "color by column" switch.
+  const nodeColor: NodeColorMode =
+    value.nodeColor === "column" || value.nodeColor === "sphere" || value.nodeColor === "default"
+      ? value.nodeColor
+      : value.colorByColumn === true
+        ? "column"
+        : "default"
   return {
     kaizen: flag("kaizen"),
     auxiliary: flag("auxiliary"),
     mode: value.mode === "direct" ? "direct" : "hub",
     showShared: flag("showShared"),
-    colorByColumn: flag("colorByColumn"),
+    nodeColor,
     sizeByDegree: flag("sizeByDegree"),
+    hoverHighlight: flag("hoverHighlight"),
     collapsed: flag("collapsed"),
   }
 }
@@ -81,7 +96,81 @@ type PanelProps = {
   settings: GraphSettings
   onChange: (patch: Partial<GraphSettings>) => void
   legend: LegendEntry[]
+  sphereLegend: { entries: SphereLegendEntry[]; noKaizen: number }
+  /** The sphere picked in the legend to stand out, or null. */
+  sphereFocus: string | null
+  onSphereFocus: (id: string | null) => void
   onFit: () => void
+}
+
+/**
+ * One choice out of a few. Only the chosen option is in the tab order; the arrow keys move the choice, as they
+ * do in a native radio group.
+ */
+function RadioGroup<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  variant,
+}: {
+  label: string
+  value: T
+  options: { id: T; label: string }[]
+  onChange: (next: T) => void
+  variant: "segment" | "list"
+}) {
+  const buttons = useRef<(HTMLButtonElement | null)[]>([])
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const step =
+      event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0
+    if (step === 0) return
+    event.preventDefault()
+    const next = (index + step + options.length) % options.length
+    onChange(options[next]!.id)
+    buttons.current[next]?.focus()
+  }
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={clsx(variant === "segment" ? "grid grid-cols-2 gap-1 rounded-lg border border-line bg-board p-1" : "flex flex-col")}
+    >
+      {options.map((option, index) => {
+        const on = option.id === value
+        return (
+          <button
+            key={option.id}
+            ref={(element) => {
+              buttons.current[index] = element
+            }}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            tabIndex={on ? 0 : -1}
+            onClick={() => onChange(option.id)}
+            onKeyDown={(event) => onKeyDown(event, index)}
+            className={clsx(
+              "min-h-9 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+              variant === "segment"
+                ? clsx("rounded-md px-2 leading-tight transition-colors", on ? "bg-ink font-medium text-board" : "text-ink-soft hover:text-ink")
+                : clsx("flex items-center gap-2.5 rounded-md px-1.5 text-left text-sm transition-colors", on ? "font-medium text-ink" : "text-ink-soft hover:text-ink"),
+            )}
+          >
+            {variant === "list" && (
+              <span
+                aria-hidden="true"
+                className={clsx("flex size-4 shrink-0 items-center justify-center rounded-full border", on ? "border-ink" : "border-line")}
+              >
+                {on && <span className="size-2 rounded-full bg-ink" />}
+              </span>
+            )}
+            {option.label}
+          </button>
+        )
+      })}
+    </div>
+  )
 }
 
 function SwitchRow({
@@ -145,8 +234,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function PanelBody({ settings, onChange, legend, onFit }: PanelProps) {
+function PanelBody({ settings, onChange, legend, sphereLegend, sphereFocus, onSphereFocus, onFit }: PanelProps) {
   const { t } = useLanguage()
+  const nodeColors: { id: NodeColorMode; label: string }[] = [
+    { id: "default", label: t("graph.nodeColor.default") },
+    { id: "column", label: t("graph.nodeColor.column") },
+    { id: "sphere", label: t("graph.nodeColor.sphere") },
+  ]
   const modes: { id: GraphMode; label: string; hint: string }[] = [
     { id: "hub", label: t("graph.mode.hub"), hint: t("graph.mode.hubHint") },
     { id: "direct", label: t("graph.mode.direct"), hint: t("graph.mode.directHint") },
@@ -169,26 +263,13 @@ function PanelBody({ settings, onChange, legend, onFit }: PanelProps) {
       </Section>
 
       <Section title={t("graph.links")}>
-        <div role="radiogroup" aria-label={t("graph.mode.label")} className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-board p-1">
-          {modes.map((mode) => {
-            const on = settings.mode === mode.id
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => onChange({ mode: mode.id })}
-                className={clsx(
-                  "min-h-9 rounded-md px-2 text-xs leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-                  on ? "bg-ink font-medium text-board" : "text-ink-soft hover:text-ink",
-                )}
-              >
-                {mode.label}
-              </button>
-            )
-          })}
-        </div>
+        <RadioGroup
+          variant="segment"
+          label={t("graph.mode.label")}
+          value={settings.mode}
+          options={modes}
+          onChange={(mode) => onChange({ mode })}
+        />
         <p className="mt-1.5 text-xs leading-snug text-ink-soft">{settings.mode === "hub" ? modes[0]!.hint : modes[1]!.hint}</p>
         <SwitchRow
           label={t("graph.sharedCount")}
@@ -199,26 +280,73 @@ function PanelBody({ settings, onChange, legend, onFit }: PanelProps) {
         />
       </Section>
 
-      <Section title={t("graph.legend")}>
-        <SwitchRow
-          label={t("graph.colorByColumn")}
-          checked={settings.colorByColumn}
-          onChange={(colorByColumn) => onChange({ colorByColumn })}
+      <Section title={t("graph.appearance")}>
+        <p className="mb-1 text-sm font-medium text-ink">{t("graph.nodeColor.label")}</p>
+        <RadioGroup
+          variant="list"
+          label={t("graph.nodeColor.label")}
+          value={settings.nodeColor}
+          options={nodeColors}
+          onChange={(nodeColor) => onChange({ nodeColor })}
         />
-        {settings.colorByColumn && legend.length > 0 && (
-          <ul className="mb-1 flex flex-col gap-1.5 pl-1">
-            {legend.map((entry) => (
-              <li key={entry.id} className="flex items-center gap-2 text-xs text-ink">
-                <span aria-hidden="true" className="size-3 shrink-0 rounded-full border border-ink/30" style={{ backgroundColor: entry.color }} />
-                <span className="truncate">{entry.name}</span>
-              </li>
-            ))}
-          </ul>
+        {settings.nodeColor === "column" && legend.length > 0 && (
+          <div className="mb-1 mt-2 pl-1">
+            <p className="mb-1.5 text-xs text-ink-soft">{t("graph.legend")}</p>
+            <ul className="flex flex-col gap-1.5">
+              {legend.map((entry) => (
+                <li key={entry.id} className="flex items-center gap-2 text-xs text-ink">
+                  <span aria-hidden="true" className="size-3 shrink-0 rounded-full border border-ink/30" style={{ backgroundColor: entry.color }} />
+                  <span className="truncate">{entry.name}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {settings.nodeColor === "sphere" && (sphereLegend.entries.length > 0 || sphereLegend.noKaizen > 0) && (
+          <div className="mb-1 mt-2">
+            <p className="text-xs text-ink-soft">{t("graph.sphere.legend")}</p>
+            {sphereLegend.entries.length > 0 && <p className="mb-1 text-xs text-ink-soft/80">{t("graph.sphere.hint")}</p>}
+            <ul className="flex flex-col">
+              {sphereLegend.entries.map((entry) => {
+                const on = sphereFocus === entry.id
+                return (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => onSphereFocus(on ? null : entry.id)}
+                      className={clsx(
+                        "flex min-h-9 w-full items-center gap-2 rounded-md px-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                        on ? "bg-board font-medium text-ink" : "text-ink hover:bg-board",
+                      )}
+                    >
+                      <span aria-hidden="true" className="size-3 shrink-0 rounded-full border border-ink/30" style={{ backgroundColor: entry.color }} />
+                      <span className="min-w-0 flex-1 truncate">{entry.labelKey ? t(entry.labelKey) : entry.name}</span>
+                      <span className="tabular-nums text-ink-soft">{entry.count}</span>
+                    </button>
+                  </li>
+                )
+              })}
+              {sphereLegend.noKaizen > 0 && (
+                <li className="flex min-h-9 items-center gap-2 px-1.5 text-xs text-ink-soft">
+                  <span aria-hidden="true" className="size-3 shrink-0 rounded-full border border-ink/30 bg-ink-soft opacity-60" />
+                  <span className="min-w-0 flex-1 truncate">{t("graph.sphere.noKaizen")}</span>
+                  <span className="tabular-nums">{sphereLegend.noKaizen}</span>
+                </li>
+              )}
+            </ul>
+          </div>
         )}
         <SwitchRow
           label={t("graph.sizeByLinks")}
           checked={settings.sizeByDegree}
           onChange={(sizeByDegree) => onChange({ sizeByDegree })}
+        />
+        <SwitchRow
+          label={t("graph.hoverHighlight")}
+          hint={t("graph.hoverHighlightHint")}
+          checked={settings.hoverHighlight}
+          onChange={(hoverHighlight) => onChange({ hoverHighlight })}
         />
       </Section>
 
@@ -248,7 +376,7 @@ export function GraphSettingsPanel(props: PanelProps) {
   useEffect(() => {
     if (!sheetOpen) return
     closeRef.current?.focus()
-    const onKey = (event: KeyboardEvent) => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return
       setSheetOpen(false)
       openerRef.current?.focus()
