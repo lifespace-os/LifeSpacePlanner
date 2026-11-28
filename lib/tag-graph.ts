@@ -53,8 +53,14 @@ export type GraphNode = {
 export type GraphLink = {
   source: string
   target: string
-  /** How many hashtags the two cards share. Never below 1. */
+  /** How many hashtags the two cards share. Never below 1. For a line between clusters: the average over the card pairs it stands for. */
   shared: number
+  /** Direct mode with clusters: the total shared count behind a line, used to rank lines when zoomed out. */
+  weight?: number
+  /** Direct mode with clusters: how many card pairs a line between clusters stands for. */
+  pairs?: number
+  /** Direct mode with clusters: 0 for the strongest line up to just under 1 for the weakest. */
+  rank?: number
 }
 
 export type TagGraph = {
@@ -320,7 +326,7 @@ export function sectorsFromWorkspace(response: unknown): Sector[] {
 export type SphereLegendEntry = SphereRef & { count: number }
 
 /** The spheres present among the cards, with how many cards each holds, and how many carry no Kaizen markup. */
-export function sphereLegend(nodes: readonly { kind: "card" | "tag"; kaizen: boolean; sphere: SphereRef | null }[]): {
+export function sphereLegend(nodes: readonly { kind: "card" | "tag" | "cluster"; kaizen: boolean; sphere: SphereRef | null }[]): {
   entries: SphereLegendEntry[]
   noKaizen: number
 } {
@@ -359,16 +365,32 @@ export type LayerOptions = {
   sectors?: readonly Sector[]
 }
 
+/** What a cluster node stands for: an automatic cluster, or a custom group the user made. */
+export type ClusterInfo = {
+  /** "auto:<first card id>" or "custom:<group id>". */
+  id: string
+  custom: boolean
+  /** The custom group's id; null for an automatic cluster. */
+  groupId: string | null
+  /** The custom group's own name; null for an automatic cluster. */
+  name: string | null
+}
+
 export type LayerNode = {
   id: string
-  kind: "card" | "tag"
-  /** The card title, or "#tag" for a hub. */
+  /** "cluster" is a collapsed bubble of cards (direct mode only). */
+  kind: "card" | "tag" | "cluster"
+  /** The card title, "#tag" for a hub, or the "#a #b · 14" label of a cluster. */
   title: string
   /** For a card, its tags of the enabled layers. For a hub, the single tag it stands for. */
   tags: string[]
   color: string | null
-  /** For a card, its connections. For a hub, how many cards use the tag. */
+  /** For a card, its connections. For a hub, how many cards use the tag. For a cluster, how many cards it holds. */
   degree: number
+  /** For a card shown inside an expanded cluster, that cluster's id; otherwise null. */
+  clusterId?: string | null
+  /** Set on a cluster node only. */
+  cluster?: ClusterInfo
   columnId: string | null
   /** Whether a card is a whiteboard card or a Kanban task. Absent on a hub. */
   source?: GraphCardSource
@@ -514,6 +536,7 @@ function buildRawLayerGraph(cards: GraphCard[], options: LayerOptions): LayerGra
       source: card.source ?? "task",
       kaizen: marked,
       sphere,
+      clusterId: null,
     }
   }
 
@@ -593,14 +616,20 @@ export function hubHalfHeight(degree: number): number {
   return 9 + Math.min(5, Math.sqrt(degree) * 0.6)
 }
 
+/** Radius of a collapsed cluster bubble: grows with the square root of its card count, so 85 cards are about 3x a 9-card one. */
+export function clusterRadius(count: number): number {
+  return Math.min(70, 20 + 5.5 * Math.sqrt(Math.max(1, count)))
+}
+
 export function drawRadius(node: Pick<LayerNode, "kind" | "degree" | "title">, sizeByDegree: boolean): number {
+  if (node.kind === "cluster") return clusterRadius(node.degree)
   if (node.kind === "tag") return Math.max(hubHalfHeight(node.degree), Math.min(56, hubHalfWidth(node.title)))
   return sizeByDegree ? nodeRadius(node.degree) : UNIFORM_RADIUS
 }
 
 /** Radius the collision force keeps clear: the drawn size plus air, and room for a hub's label. */
 export function collideRadius(node: Pick<LayerNode, "kind" | "degree" | "title">, sizeByDegree: boolean): number {
-  return drawRadius(node, sizeByDegree) + (node.kind === "tag" ? 14 : 7)
+  return drawRadius(node, sizeByDegree) + (node.kind === "tag" ? 14 : node.kind === "cluster" ? 12 : 7)
 }
 
 export const FADE_MS = 300
@@ -621,6 +650,12 @@ export type LiveLink = {
   source: string | LiveNode
   target: string | LiveNode
   shared: number
+  weight?: number
+  pairs?: number
+  rank?: number
+  /** How visible the line is at the current zoom, 0 to 1, eased towards `lodTo`. Absent means fully visible. */
+  lod?: number
+  lodTo?: number
   appearedAt: number
   leavingAt: number | null
 } & Highlight
@@ -781,12 +816,25 @@ export function reconcileGraph(
         changed = true
       }
       existing.shared = link.shared
+      existing.weight = link.weight
+      existing.pairs = link.pairs
+      existing.rank = link.rank
       existing.source = source
       existing.target = target
       links.push(existing)
     } else {
       changed = true
-      links.push({ key, source, target, shared: link.shared, appearedAt: now, leavingAt: null })
+      links.push({
+        key,
+        source,
+        target,
+        shared: link.shared,
+        weight: link.weight,
+        pairs: link.pairs,
+        rank: link.rank,
+        appearedAt: now,
+        leavingAt: null,
+      })
     }
   }
   for (const link of previous.links) {

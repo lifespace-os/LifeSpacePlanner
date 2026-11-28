@@ -2,105 +2,36 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import clsx from "clsx"
-import { ChevronLeft, ChevronRight, Scan, SlidersHorizontal, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, Minus, Plus, Scan, SlidersHorizontal, X } from "lucide-react"
+import { CustomGroupsSection } from "@/components/whiteboard/custom-groups-section"
 import { useLanguage } from "@/components/language-provider"
 import { Switch } from "@/components/ui/switch"
+import { MIN_SHARED_RANGE, type CustomGroup } from "@/lib/graph-clusters"
 import {
-  GRAPH_FILTERS,
-  KAIZEN_GROUP_IDS,
-  KAIZEN_TAG_GROUPS,
-  type GraphFilterId,
-  type GraphMode,
-  type KaizenGroupId,
-  type SphereLegendEntry,
-} from "@/lib/tag-graph"
+  DEFAULT_SETTINGS,
+  SETTINGS_STORAGE_KEY,
+  allGroups,
+  sanitizeSettings,
+  subgroupsLocked,
+  type GraphSettings,
+  type NodeColorMode,
+} from "@/lib/graph-settings-model"
+import { GRAPH_FILTERS, KAIZEN_TAG_GROUPS, type GraphFilterId, type SphereLegendEntry } from "@/lib/tag-graph"
 
-/** What colors a card node: the first tag, the column the card sits in, or its life sphere. */
-export type NodeColorMode = "default" | "column" | "sphere"
-
-export type GraphSettings = {
-  kaizen: boolean
-  auxiliary: boolean
-  /** Show the high-frequency base tags (want, must, need, task). */
-  service: boolean
-  /** Which Kaizen tag groups are on. */
-  groups: Record<KaizenGroupId, boolean>
-  /** Default filters; a card is shown when it passes any chosen one. Empty means all. */
-  filters: GraphFilterId[]
-  mode: GraphMode
-  showShared: boolean
-  nodeColor: NodeColorMode
-  sizeByDegree: boolean
-  hoverHighlight: boolean
-  collapsed: boolean
-}
-
-type FlagKey = "kaizen" | "auxiliary" | "service" | "showShared" | "sizeByDegree" | "hoverHighlight" | "collapsed"
-
-const allGroups = (on: boolean): Record<KaizenGroupId, boolean> =>
-  Object.fromEntries(KAIZEN_GROUP_IDS.map((id) => [id, on])) as Record<KaizenGroupId, boolean>
-
-const DEFAULTS: GraphSettings = {
-  kaizen: true,
-  auxiliary: false,
-  service: false,
-  groups: allGroups(true),
-  filters: [],
-  mode: "hub",
-  showShared: true,
-  nodeColor: "default",
-  sizeByDegree: true,
-  hoverHighlight: true,
-  collapsed: false,
-}
-
-const STORAGE_KEY = "kaizen.graph.settings"
-
-function sanitize(raw: unknown): GraphSettings {
-  const value = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>
-  const flag = (key: FlagKey) => (typeof value[key] === "boolean" ? (value[key] as boolean) : DEFAULTS[key])
-  // Older saves had a single "color by column" switch.
-  const nodeColor: NodeColorMode =
-    value.nodeColor === "column" || value.nodeColor === "sphere" || value.nodeColor === "default"
-      ? value.nodeColor
-      : value.colorByColumn === true
-        ? "column"
-        : "default"
-  const savedGroups = (value.groups && typeof value.groups === "object" ? value.groups : {}) as Record<string, unknown>
-  const groups = Object.fromEntries(
-    KAIZEN_GROUP_IDS.map((id) => [id, typeof savedGroups[id] === "boolean" ? savedGroups[id] : true]),
-  ) as Record<KaizenGroupId, boolean>
-  const filterIds = new Set<string>(GRAPH_FILTERS.map((filter) => filter.id))
-  const filters = Array.isArray(value.filters)
-    ? (value.filters.filter((id): id is GraphFilterId => typeof id === "string" && filterIds.has(id)) as GraphFilterId[])
-    : []
-  return {
-    kaizen: flag("kaizen"),
-    auxiliary: flag("auxiliary"),
-    service: flag("service"),
-    groups,
-    filters,
-    mode: value.mode === "direct" ? "direct" : "hub",
-    showShared: flag("showShared"),
-    nodeColor,
-    sizeByDegree: flag("sizeByDegree"),
-    hoverHighlight: flag("hoverHighlight"),
-    collapsed: flag("collapsed"),
-  }
-}
+export type { GraphSettings, NodeColorMode }
 
 /**
  * The graph's toggles, remembered for the user. The saved values are read after mount so the server and the
  * first client render agree; `loaded` says when they are in.
  */
 export function useGraphSettings() {
-  const [settings, setSettings] = useState<GraphSettings>(DEFAULTS)
+  const [settings, setSettings] = useState<GraphSettings>(DEFAULT_SETTINGS)
   const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(STORAGE_KEY)
-      if (saved) setSettings(sanitize(JSON.parse(saved)))
+      const saved = window.localStorage.getItem(SETTINGS_STORAGE_KEY)
+      if (saved) setSettings(sanitizeSettings(JSON.parse(saved)))
     } catch {
       // A blocked or broken store only means the defaults stay.
     }
@@ -111,7 +42,7 @@ export function useGraphSettings() {
     setSettings((previous) => {
       const next = { ...previous, ...patch }
       try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+        window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next))
       } catch {
         // Not being able to save is not worth an error.
       }
@@ -122,9 +53,9 @@ export function useGraphSettings() {
   /** Back to the defaults, keeping the panel folded or open as it is. */
   const reset = useCallback(() => {
     setSettings((previous) => {
-      const next = { ...DEFAULTS, collapsed: previous.collapsed }
+      const next = { ...DEFAULT_SETTINGS, collapsed: previous.collapsed }
       try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+        window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next))
       } catch {
         // Not being able to save is not worth an error.
       }
@@ -137,8 +68,25 @@ export function useGraphSettings() {
 
 type LegendEntry = { id: string; name: string; color: string }
 
+/** What the panel needs to show and drive clusters and custom groups. Absent when the graph itself is not drawn. */
+export type ClusterPanel = {
+  /** Card pairs that pass "Min shared tags", and every card pair that shares a tag. */
+  connections: { shown: number; total: number }
+  expandedCount: number
+  clusterCount: number
+  onExpandAll: () => void
+  onCollapseAll: () => void
+  customGroups: CustomGroup[]
+  /** How many visible cards each custom group holds, by group id. */
+  customCounts: ReadonlyMap<string, number>
+  onNewGroup: () => void
+  onEditGroup: (id: string) => void
+  onDeleteGroup: (id: string) => void
+}
+
 type PanelProps = {
   settings: GraphSettings
+  clusters?: ClusterPanel
   onChange: (patch: Partial<GraphSettings>) => void
   legend: LegendEntry[]
   /** Per default filter, how many cards pass it. */
@@ -274,8 +222,69 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function PanelBody({ settings, onChange, legend, filterCounts, sphereLegend, sphereFocus, onSphereFocus, onFit }: PanelProps) {
+function StepperRow({
+  label,
+  hint,
+  value,
+  min,
+  max,
+  disabled,
+  onChange,
+}: {
+  label: string
+  hint?: string
+  value: number
+  min: number
+  max: number
+  disabled?: boolean
+  onChange: (next: number) => void
+}) {
   const { t } = useLanguage()
+  const id = useId()
+  const button =
+    "flex size-9 items-center justify-center rounded-md border border-line bg-board text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line"
+  return (
+    <div className="flex min-h-11 items-start justify-between gap-3 py-1.5">
+      <div className={clsx("min-w-0", disabled && "opacity-50")}>
+        <p id={id} className="text-sm font-medium text-ink">
+          {label}
+        </p>
+        {hint && <p className="mt-0.5 text-xs leading-snug text-ink-soft">{hint}</p>}
+      </div>
+      <div role="group" aria-labelledby={id} className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          aria-label={t("graph.minShared.less")}
+          disabled={disabled || value <= min}
+          onClick={() => onChange(value - 1)}
+          className={button}
+        >
+          <Minus aria-hidden="true" className="size-4" />
+        </button>
+        <output aria-live="polite" className={clsx("w-6 text-center text-sm tabular-nums text-ink", disabled && "opacity-50")}>
+          {value}
+        </output>
+        <button
+          type="button"
+          aria-label={t("graph.minShared.more")}
+          disabled={disabled || value >= max}
+          onClick={() => onChange(value + 1)}
+          className={button}
+        >
+          <Plus aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function PanelBody({ settings, clusters, onChange, legend, filterCounts, sphereLegend, sphereFocus, onSphereFocus, onFit }: PanelProps) {
+  const { t } = useLanguage()
+  const direct = settings.mode === "direct"
+  const locked = subgroupsLocked(settings)
+  const shownGroups = locked ? allGroups(false) : settings.groups
+  const groupButton =
+    "min-h-9 rounded-md border border-line bg-board px-2.5 text-xs text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line"
   const nodeColors: { id: NodeColorMode; label: string }[] = [
     { id: "default", label: t("graph.nodeColor.default") },
     { id: "column", label: t("graph.nodeColor.column") },
@@ -309,18 +318,10 @@ function PanelBody({ settings, onChange, legend, filterCounts, sphereLegend, sph
 
       <Section title={t("graph.groups")}>
         <div className="mb-1 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onChange({ groups: allGroups(true) })}
-            className="min-h-9 rounded-md border border-line bg-board px-2.5 text-xs text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          >
+          <button type="button" disabled={locked} onClick={() => onChange({ groups: allGroups(true) })} className={groupButton}>
             {t("graph.groups.allOn")}
           </button>
-          <button
-            type="button"
-            onClick={() => onChange({ groups: allGroups(false) })}
-            className="min-h-9 rounded-md border border-line bg-board px-2.5 text-xs text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          >
+          <button type="button" disabled={locked} onClick={() => onChange({ groups: allGroups(false) })} className={groupButton}>
             {t("graph.groups.allOff")}
           </button>
         </div>
@@ -329,7 +330,8 @@ function PanelBody({ settings, onChange, legend, filterCounts, sphereLegend, sph
             key={group.id}
             label={t(group.labelKey)}
             swatch={group.color}
-            checked={settings.groups[group.id]}
+            checked={shownGroups[group.id]}
+            disabled={locked}
             onChange={(on) => onChange({ groups: { ...settings.groups, [group.id]: on } })}
           />
         ))}
@@ -383,7 +385,43 @@ function PanelBody({ settings, onChange, legend, filterCounts, sphereLegend, sph
           disabled={settings.mode !== "direct"}
           onChange={(showShared) => onChange({ showShared })}
         />
+        <StepperRow
+          label={t("graph.minShared")}
+          hint={
+            !direct
+              ? t("graph.minSharedHint")
+              : clusters
+                ? t("graph.minShared.showing", { shown: clusters.connections.shown, total: clusters.connections.total })
+                : undefined
+          }
+          value={settings.minShared}
+          min={MIN_SHARED_RANGE.min}
+          max={MIN_SHARED_RANGE.max}
+          disabled={!direct}
+          onChange={(minShared) => onChange({ minShared })}
+        />
+        <div className="flex items-center gap-2 pb-1 pt-1">
+          <button type="button" disabled={!direct || !clusters || clusters.clusterCount === 0} onClick={clusters?.onExpandAll} className={groupButton}>
+            {t("graph.clusters.expandAll")}
+          </button>
+          <button type="button" disabled={!direct || !clusters || clusters.expandedCount === 0} onClick={clusters?.onCollapseAll} className={groupButton}>
+            {t("graph.clusters.collapseAll")}
+          </button>
+        </div>
+        {!direct && <p className="text-xs leading-snug text-ink-soft">{t("graph.clustersHint")}</p>}
       </Section>
+
+      {clusters && (
+        <Section title={t("graph.custom")}>
+          <CustomGroupsSection
+            groups={clusters.customGroups}
+            counts={clusters.customCounts}
+            onNew={clusters.onNewGroup}
+            onEdit={clusters.onEditGroup}
+            onDelete={clusters.onDeleteGroup}
+          />
+        </Section>
+      )}
 
       <Section title={t("graph.appearance")}>
         <p className="mb-1 text-sm font-medium text-ink">{t("graph.nodeColor.label")}</p>
