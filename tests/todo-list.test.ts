@@ -34,20 +34,20 @@ const ids = (tasks: DailyTask[]) => tasks.map((task) => task.id)
 const makeId = () => "new-card"
 
 describe("the today tags", () => {
-  it("are #day and #today, in any letter case, with or without the hash", () => {
-    expect(TODAY_TAGS).toEqual(["day", "today"])
+  it("are only #today, in any letter case, with or without the hash", () => {
+    expect(TODAY_TAGS).toEqual(["today"])
     expect(hasTodayTag(["Today"])).toBe(true)
-    expect(hasTodayTag(["DAY"])).toBe(true)
     expect(hasTodayTag(["#today"])).toBe(true)
+    expect(hasTodayTag(["day"])).toBe(false)
     expect(hasTodayTag(["tomorrow", "days"])).toBe(false)
     expect(hasTodayTag(undefined)).toBe(false)
   })
 })
 
 describe("dailyTasks", () => {
-  it("lists open tasks tagged #today or #day, whatever the letter case", () => {
+  it("lists the open cards in the Today column, tagged or not", () => {
     const list = dailyTasks(
-      [card({ id: "a", hashtags: ["today"] }), card({ id: "b", hashtags: ["DAY"] }), card({ id: "c", hashtags: ["Today", "health"] })],
+      [card({ id: "a", hashtags: [] }), card({ id: "b", hashtags: ["health"] }), card({ id: "c", hashtags: undefined })],
       columns,
       [],
       today,
@@ -56,9 +56,28 @@ describe("dailyTasks", () => {
     expect(list.done).toEqual([])
   })
 
-  it("does not list a task due today that has no tag", () => {
+  it("lists open tasks tagged #today in other columns, whatever the letter case", () => {
     const list = dailyTasks(
-      [card({ id: "a", due: today, hashtags: [] }), card({ id: "b", due: today, hashtags: ["health"] }), card({ id: "c", due: today, hashtags: undefined })],
+      [
+        card({ id: "a", columnId: "backlog", hashtags: ["today"] }),
+        card({ id: "b", columnId: "backlog", hashtags: ["TODAY"] }),
+        card({ id: "c", columnId: "backlog", hashtags: ["Today", "health"] }),
+      ],
+      columns,
+      [],
+      today,
+    )
+    expect(ids(list.open).sort()).toEqual(["a", "b", "c"])
+  })
+
+  it("does not list a task outside the Today column that has no #today tag, even when #day or the due date says today", () => {
+    const list = dailyTasks(
+      [
+        card({ id: "a", columnId: "backlog", due: today, hashtags: [] }),
+        card({ id: "b", columnId: "backlog", due: today, hashtags: ["health"] }),
+        card({ id: "c", columnId: "backlog", due: today, hashtags: undefined }),
+        card({ id: "d", columnId: "backlog", hashtags: ["day"] }),
+      ],
       columns,
       [],
       today,
@@ -66,12 +85,12 @@ describe("dailyTasks", () => {
     expect(list).toEqual({ open: [], done: [] })
   })
 
-  it("lists a tagged task whatever its date is", () => {
+  it("lists a task in the Today column whatever its date is", () => {
     const list = dailyTasks([card({ id: "a", due: "2026-12-30" }), card({ id: "b", due: "2026-11-01" })], columns, [], today)
     expect(ids(list.open).sort()).toEqual(["a", "b"])
   })
 
-  it("lists tagged tasks marked done today as done, and leaves out those done on other days", () => {
+  it("lists tasks marked done today as done, and leaves out those done on other days", () => {
     const list = dailyTasks(
       [
         finished({ id: "a", doneAt: today }),
@@ -83,7 +102,7 @@ describe("dailyTasks", () => {
       [],
       today,
     )
-    expect(ids(list.done)).toEqual(["a"])
+    expect(ids(list.done)).toEqual(["a", "untagged"])
     expect(list.open).toEqual([])
   })
 
@@ -116,7 +135,7 @@ describe("dailyTasks", () => {
   })
 
   it("lists a task once when only its whiteboard card carries the tag", () => {
-    const list = dailyTasks([card({ id: "a", title: "Call Mom", hashtags: [] })], columns, [note({ id: "n1", text: "Call Mom" })], today)
+    const list = dailyTasks([card({ id: "a", title: "Call Mom", columnId: "backlog", hashtags: [] })], columns, [note({ id: "n1", text: "Call Mom" })], today)
     expect(list.open).toHaveLength(1)
     expect(list.open[0]).toMatchObject({ id: "a", source: "task" })
   })
@@ -168,7 +187,7 @@ describe("toggleDaily", () => {
   })
 
   it("changes nothing but the column and finish day of the toggled card", () => {
-    const other = card({ id: "other", hashtags: ["health"], due: today })
+    const other = card({ id: "other", columnId: "backlog", hashtags: ["health"], due: today })
     const target = card({ id: "a", hashtags: ["today", "health"] })
     const start = [other, target]
     const result = toggleDaily(start, columns, dailyTasks(start, columns, [], today).open[0]!, today, makeId)
@@ -210,14 +229,15 @@ describe("the phone daily list", () => {
     const cards = [
       card({ id: "a", title: "Open one" }),
       finished({ id: "b", title: "Done one", doneAt: today }),
-      card({ id: "c", title: "Due but untagged", due: today, hashtags: [] }),
-      card({ id: "d", title: "Open two", hashtags: ["day"], startTime: "08:00" }),
+      card({ id: "c", title: "Due but untagged", columnId: "backlog", due: today, hashtags: [] }),
+      card({ id: "d", title: "Open two", hashtags: [], startTime: "08:00" }),
+      card({ id: "e", title: "Old day tag", columnId: "backlog", hashtags: ["day"] }),
     ]
     const notes = [note({ id: "n1", text: "Whiteboard task" })]
     const list = dailyTasks(cards, columns, notes, today)
     const phone = todayTasks(cards, columns, notes, today)
     expect(phone).toEqual([...list.open, ...list.done])
     expect(phone.map((task) => task.id)).toEqual(["d", "a", "n1", "b"])
-    expect(phone.some((task) => task.title === "Due but untagged")).toBe(false)
+    expect(phone.some((task) => task.title === "Due but untagged" || task.title === "Old day tag")).toBe(false)
   })
 })

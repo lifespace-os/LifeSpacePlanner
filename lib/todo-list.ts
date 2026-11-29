@@ -9,7 +9,7 @@ export type DailyTask = TodayTask
 
 export type DailyList = TodayList
 
-/** The tasks tagged #day or #today, split into open and done today. The phone list uses the same rule. */
+/** The tasks in the Today column or tagged #today, split into open and done today. The phone list uses the same rule. */
 export const dailyTasks = todayList
 
 function isInDone(card: KanbanCard, columnsByBoard: ColumnsByBoard) {

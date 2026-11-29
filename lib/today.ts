@@ -4,8 +4,8 @@ import { resultKey, type KanbanBoardId, type KanbanCard, type KanbanColumn } fro
 /** The column that holds the work planned for today. It exists on the All work, Week, and Day boards. */
 export const TODAY_COLUMN_ID = "today"
 
-/** A task belongs to today's list when it carries one of these hashtags, in any letter case. */
-export const TODAY_TAGS = ["day", "today"] as const
+/** Besides the Today column, a task belongs to today's list when it carries one of these hashtags, in any letter case. */
+export const TODAY_TAGS = ["today"] as const
 
 export function hasTodayTag(hashtags: readonly string[] | undefined) {
   return (hashtags ?? []).some((tag) => (TODAY_TAGS as readonly string[]).includes(tag.replace(/^#/, "").toLowerCase()))
@@ -37,9 +37,10 @@ function isInDone(card: KanbanCard, columnsByBoard: ColumnsByBoard) {
 }
 
 /**
- * The tasks of one day: the open ones that carry #day or #today, and those with the tag that were marked done that day.
- * Both Kanban tasks and whiteboard cards count. The same task in several places counts once, and a due date alone
- * never puts a task here. Open tasks come in time order, then by title; a card in Results never shows.
+ * The tasks of one day: the open Kanban cards in the Today column, plus any open task tagged #today, and the Kanban
+ * tasks marked done that day (a ticked task leaves the Today column, so it is kept by its finish day). Whiteboard
+ * cards count when tagged #today. The same task in several places counts once, and a due date alone never puts a task
+ * here. Open tasks come in time order, then by title; a card in Results never shows.
  */
 export function todayList(cards: KanbanCard[], columnsByBoard: ColumnsByBoard, notes: Note[], today: string): TodayList {
   const groups = new Map<string, { cards: KanbanCard[]; notes: Note[] }>()
@@ -61,9 +62,10 @@ export function todayList(cards: KanbanCard[], columnsByBoard: ColumnsByBoard, n
   const open: TodayTask[] = []
   const done: TodayTask[] = []
   for (const { cards: copies, notes: onWhiteboard } of groups.values()) {
-    const taggedCard = copies.find((copy) => hasTodayTag(copy.hashtags))
+    const plannedCard = copies.find((copy) => copy.columnId === TODAY_COLUMN_ID || hasTodayTag(copy.hashtags))
     const taggedNote = onWhiteboard.find((note) => hasTodayTag(note.hashtags))
-    if (!taggedCard && !taggedNote) continue
+    const doneToday = copies.length > 0 && copies.every((copy) => isInDone(copy, columnsByBoard)) && copies.some((copy) => copy.doneAt === today)
+    if (!plannedCard && !taggedNote && !doneToday) continue
 
     if (copies.length === 0) {
       const note = taggedNote!
@@ -82,7 +84,7 @@ export function todayList(cards: KanbanCard[], columnsByBoard: ColumnsByBoard, n
 
     const finished = copies.every((copy) => isInDone(copy, columnsByBoard))
     if (finished && !copies.some((copy) => copy.doneAt === today)) continue
-    const card = taggedCard ?? copies[0]!
+    const card = plannedCard ?? copies[0]!
     const task: TodayTask = {
       id: card.id,
       ids: copies.map((copy) => copy.id),
