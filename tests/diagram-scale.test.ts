@@ -235,10 +235,19 @@ describe("pointer handling", () => {
     expect(read("components/whiteboard/ikigai-diagram.tsx")).toContain("pointer-events-none")
   })
 
-  it("lets only the handle and buttons take the pointer", () => {
+  it("lets only the size bar take the pointer, with no drag handle", () => {
     const source = read("components/whiteboard/diagram-resize.tsx")
     expect(source).toContain("pointer-events-auto")
-    expect(source).toContain("setPointerCapture")
+    expect(source).not.toContain("setPointerCapture")
+    expect(source).not.toContain('role="slider"')
+  })
+
+  it("shows the Ikigai size bar on hover and keeps it for keyboard focus", () => {
+    const source = read("components/whiteboard/diagram-resize.tsx")
+    expect(source).toContain("duration-150")
+    expect(source).toContain("focus-within:opacity-100")
+    expect(source).toContain("[@media(hover:hover)]:opacity-0")
+    expect(read("components/whiteboard/board.tsx")).toMatch(/<DiagramResize[^>]*revealOnHover/)
   })
 
   it("uses the scale in every place that places or hit-tests a diagram", () => {

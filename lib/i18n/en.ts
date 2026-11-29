@@ -493,7 +493,6 @@ export const en = {
   "diagram.name.ikigai": "Ikigai",
   "diagram.name.spheres": "Life spheres wheel",
   "diagram.name.happiness": "Happiness wheel",
-  "diagram.size.handle": "Resize {name}. Drag outward to enlarge or inward to shrink, or use the arrow keys.",
   "diagram.size.group": "Size of {name}",
   "diagram.size.smaller": "Make {name} smaller",
   "diagram.size.larger": "Make {name} larger",

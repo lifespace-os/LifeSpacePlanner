@@ -513,7 +513,6 @@ export const ru: Record<keyof typeof en, string> & ExtraPluralForms = {
   "diagram.name.ikigai": "Икигай",
   "diagram.name.spheres": "Колесо сфер жизни",
   "diagram.name.happiness": "Колесо счастья",
-  "diagram.size.handle": "Изменить размер: {name}. Тяните наружу, чтобы увеличить, или внутрь, чтобы уменьшить; можно использовать стрелки.",
   "diagram.size.group": "Размер: {name}",
   "diagram.size.smaller": "Уменьшить: {name}",
   "diagram.size.larger": "Увеличить: {name}",

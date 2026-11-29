@@ -407,6 +407,7 @@ export function Board({
             defaultScale={ikigai.defaultScale}
             zoom={view.zoom}
             name={ikigai.sizeName}
+            revealOnHover
             toWorld={toWorld}
             onScale={ikigai.onScale}
             onReset={ikigai.onResetScale}
