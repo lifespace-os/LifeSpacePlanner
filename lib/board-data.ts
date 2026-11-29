@@ -247,6 +247,57 @@ export const WHEEL_INNER = 64
 export const WHEEL_REACH = 380
 export const WHEEL_GAP = 90
 
+/** The smallest and largest size of a diagram, as a multiple of the geometry above. 1 is the original size. */
+export const DIAGRAM_SCALE_MIN = 0.75
+export const DIAGRAM_SCALE_MAX = 3
+export const DIAGRAM_SCALE_STEP = 0.25
+
+/** Each diagram type has its own default, so it can be tuned alone. */
+export const DEFAULT_IKIGAI_SCALE = 1.5
+export const DEFAULT_SPHERES_SCALE = 1.5
+export const DEFAULT_HAPPINESS_SCALE = 1.5
+
+/** One size per diagram type. Every instance of a type, on any board, is drawn at its size. */
+export type DiagramScales = { ikigaiScale: number; spheresScale: number; happinessScale: number }
+
+export type DiagramScaleKey = keyof DiagramScales
+
+export const DEFAULT_DIAGRAM_SCALES: DiagramScales = {
+  ikigaiScale: DEFAULT_IKIGAI_SCALE,
+  spheresScale: DEFAULT_SPHERES_SCALE,
+  happinessScale: DEFAULT_HAPPINESS_SCALE,
+}
+
+/** Keeps a size in range and to two decimals. Anything that is not a number falls back to the default. */
+export function clampDiagramScale(value: unknown, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback
+  return Math.round(Math.min(DIAGRAM_SCALE_MAX, Math.max(DIAGRAM_SCALE_MIN, value)) * 100) / 100
+}
+
+/** The three saved sizes of a document, each clamped. A size that was never saved is the default. */
+export function readDiagramScales(value: unknown): DiagramScales {
+  const saved = typeof value === "object" && value !== null ? (value as Partial<Record<DiagramScaleKey, unknown>>) : {}
+  return {
+    ikigaiScale: clampDiagramScale(saved.ikigaiScale, DEFAULT_IKIGAI_SCALE),
+    spheresScale: clampDiagramScale(saved.spheresScale, DEFAULT_SPHERES_SCALE),
+    happinessScale: clampDiagramScale(saved.happinessScale, DEFAULT_HAPPINESS_SCALE),
+  }
+}
+
+/** Every length of a sector wheel at one size: the ring, the hole, the names outside it, and the gap to the cards. */
+export type WheelGeometry = { scale: number; outer: number; inner: number; reach: number; size: number; gap: number }
+
+export function wheelGeometry(scale: number): WheelGeometry {
+  return {
+    scale,
+    outer: WHEEL_OUTER * scale,
+    inner: WHEEL_INNER * scale,
+    reach: WHEEL_REACH * scale,
+    size: WHEEL_REACH * scale * 2,
+    gap: WHEEL_GAP * scale,
+  }
+}
+
 /** Soft paper colors given to a card dropped on a life sphere. */
 export const SECTOR_COLORS: `#${string}`[] = [
   "#f2b8a2",
@@ -578,17 +629,61 @@ export const OVERLAP_PARENTS: Record<IkigaiOverlapId, [IkigaiCircleId, IkigaiCir
   vocation: ["love", "needed"],
 }
 
-/** Offset of a circle's center from the center of the diagram. */
-export function ikigaiCircleOffset(id: IkigaiCircleId) {
+/** Every length of the Ikigai diagram at one size: the circles, their spacing, the label spots, and the gap to the cards. */
+export type IkigaiGeometry = {
+  scale: number
+  r: number
+  d: number
+  size: number
+  half: number
+  labelReach: number
+  gap: number
+}
+
+export function ikigaiGeometry(scale: number): IkigaiGeometry {
+  return {
+    scale,
+    r: IKIGAI.r * scale,
+    d: IKIGAI.d * scale,
+    size: IKIGAI_SIZE * scale,
+    half: (IKIGAI_SIZE * scale) / 2,
+    labelReach: IKIGAI_LABEL_REACH * scale,
+    gap: IKIGAI_GAP * scale,
+  }
+}
+
+/** The leftmost x for the center of the Ikigai diagram so it keeps its gap to the cards. Resizing never moves it left of this. */
+export function ikigaiMinCenterX(cardsRight: number, scale: number): number {
+  const { gap, half } = ikigaiGeometry(scale)
+  return Math.round(cardsRight + gap + half)
+}
+
+/** The leftmost x for the center of a wheel so it keeps its gap to the cards. */
+export function wheelMinCenterX(cardsRight: number, scale: number): number {
+  const { gap, reach } = wheelGeometry(scale)
+  return Math.round(cardsRight + gap + reach)
+}
+
+/** Only the sizes the user changed. A size left at its default is not saved, so tuning a default still reaches those users. */
+export function changedDiagramScales(scales: DiagramScales): Partial<DiagramScales> | undefined {
+  const changed: Partial<DiagramScales> = {}
+  for (const key of Object.keys(DEFAULT_DIAGRAM_SCALES) as DiagramScaleKey[]) {
+    if (scales[key] !== DEFAULT_DIAGRAM_SCALES[key]) changed[key] = scales[key]
+  }
+  return Object.keys(changed).length > 0 ? changed : undefined
+}
+
+/** Offset of a circle's center from the center of the diagram. The size defaults to the original one. */
+export function ikigaiCircleOffset(id: IkigaiCircleId, scale = 1) {
   const [dx, dy] = CIRCLE_DIRECTION[id]
-  return { x: dx * IKIGAI.d, y: dy * IKIGAI.d }
+  return { x: dx * IKIGAI.d * scale, y: dy * IKIGAI.d * scale }
 }
 
 /** Which region of the diagram a canvas point falls in, or null when it is outside every circle. */
-export function ikigaiRegionAt(x: number, y: number, center: IkigaiCenter): IkigaiRegionId | null {
+export function ikigaiRegionAt(x: number, y: number, center: IkigaiCenter, scale = 1): IkigaiRegionId | null {
   const inside = IKIGAI_CIRCLES.filter((id) => {
-    const o = ikigaiCircleOffset(id)
-    return Math.hypot(x - (center.x + o.x), y - (center.y + o.y)) <= IKIGAI.r
+    const o = ikigaiCircleOffset(id, scale)
+    return Math.hypot(x - (center.x + o.x), y - (center.y + o.y)) <= IKIGAI.r * scale
   })
   if (inside.length === 0) return null
   if (inside.length === 1) return inside[0]
@@ -604,7 +699,7 @@ export function ikigaiRegionAt(x: number, y: number, center: IkigaiCenter): Ikig
   let best = overlaps[0]
   let bestDistance = Infinity
   for (const id of overlaps) {
-    const [a, b] = OVERLAP_PARENTS[id].map(ikigaiCircleOffset)
+    const [a, b] = OVERLAP_PARENTS[id].map((parent) => ikigaiCircleOffset(parent, scale))
     const distance = Math.hypot(x - (center.x + (a.x + b.x) / 2), y - (center.y + (a.y + b.y) / 2))
     if (distance < bestDistance) {
       best = id

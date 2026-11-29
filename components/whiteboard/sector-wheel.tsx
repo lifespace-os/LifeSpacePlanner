@@ -1,13 +1,29 @@
 "use client"
 
 import { useState } from "react"
-import { SCORE_MAX, WHEEL_INNER, WHEEL_OUTER, WHEEL_REACH, type IkigaiCenter, type Sector } from "@/lib/board-data"
+import {
+  SCORE_MAX,
+  WHEEL_INNER,
+  WHEEL_OUTER,
+  WHEEL_REACH,
+  wheelGeometry,
+  type IkigaiCenter,
+  type Sector,
+} from "@/lib/board-data"
 
 /** A card shown as a point inside a sector. It keeps the card's own color, which the latest drop set. */
 export type WheelPoint = { id: string; text: string; fill: string }
 
 export type SectorWheelBoardState = {
   center: IkigaiCenter
+  /** The size of this wheel type. The drawing keeps its own units, so ring, hole, names and points grow together. */
+  scale: number
+  /** The size this wheel type starts at, so the reset control knows when it is already there. */
+  defaultScale: number
+  /** Short name of the diagram for the resize controls. */
+  sizeName: string
+  onScale: (scale: number) => void
+  onResetScale: () => void
   title: string
   sectors: Sector[]
   counts: Record<string, number>
@@ -63,14 +79,15 @@ export function SectorWheel({ wheel }: { wheel: SectorWheelBoardState }) {
   const [hovered, setHovered] = useState<string | null>(null)
   const step = (Math.PI * 2) / Math.max(sectors.length, 1)
   const gap = sectors.length > 1 ? (GAP_DEGREES * Math.PI) / 180 : 0
+  const geometry = wheelGeometry(wheel.scale)
 
   return (
     <div
       data-wheel=""
       className="pointer-events-none absolute"
-      style={{ left: center.x - WHEEL_REACH, top: center.y - WHEEL_REACH, width: SIZE, height: SIZE }}
+      style={{ left: center.x - geometry.reach, top: center.y - geometry.reach, width: geometry.size, height: geometry.size }}
     >
-      <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} role="group" aria-label={`${wheel.title} wheel`} className="overflow-visible">
+      <svg width={geometry.size} height={geometry.size} viewBox={`0 0 ${SIZE} ${SIZE}`} role="group" aria-label={`${wheel.title} wheel`} className="overflow-visible">
         <circle cx={WHEEL_REACH} cy={WHEEL_REACH} r={WHEEL_OUTER} className="fill-none stroke-line" strokeDasharray="3 6" />
         {sectors.map((sector, index) => {
           const start = -Math.PI / 2 + index * step + gap / 2

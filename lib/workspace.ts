@@ -7,6 +7,7 @@ import {
   SAMPLE_NOTES,
   startingSectorLists,
   type BudgetZones,
+  type DiagramScales,
   type GoalRing,
   type Group,
   type Note,
@@ -50,6 +51,8 @@ export type WorkspaceBoard = {
   sphereSetId: SphereSetId
   graphSpots: Record<string, GraphSpot>
   graphBoxes: Record<string, GraphBox>
+  /** The sizes the user changed for the Ikigai diagram and the two wheels. A size that is absent is at its default. */
+  diagramScales?: Partial<DiagramScales>
 }
 
 export type WorkspaceKanban = {
@@ -370,6 +373,7 @@ function isBoard(value: unknown): value is WorkspaceBoard {
   }
   if (!SPHERE_SETS.some((id) => id === value.sphereSetId)) return false
   if (!isSpotMap(value.graphSpots) || !isBoxMap(value.graphBoxes)) return false
+  if (value.diagramScales !== undefined && !isRecord(value.diagramScales)) return false
   return true
 }
 

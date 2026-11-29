@@ -29,14 +29,17 @@ import {
   CARD_WIDTH,
   DEFAULT_GOAL_PLAN,
   GOAL_LEVELS,
-  IKIGAI_GAP,
+  DEFAULT_DIAGRAM_SCALES,
+  changedDiagramScales,
+  clampDiagramScale,
+  ikigaiMinCenterX,
+  readDiagramScales,
+  wheelMinCenterX,
   goalLevelOf,
   goalRingOf,
-  IKIGAI_SIZE,
   MAX_ZOOM,
   MIN_ZOOM,
   MODES,
-  WHEEL_REACH,
   ZONE_MIN_SIZE,
   ZONE_TAGS,
   areaTagAt,
@@ -71,6 +74,8 @@ import {
   type Zone,
   type ZoneId,
   type Zones,
+  type DiagramScaleKey,
+  type DiagramScales,
 } from "@/lib/board-data"
 import type { GroupMove } from "@/lib/group-drag"
 import { ModeSwitcher } from "./mode-switcher"
@@ -155,6 +160,7 @@ export function Whiteboard() {
   const [ikigaiActive, setIkigaiActive] = useState<string | null>(null)
   const [ikigaiCenter, setIkigaiCenter] = useState<IkigaiCenter>({ x: 0, y: 0 })
   const [wheelCenter, setWheelCenter] = useState<IkigaiCenter | null>(null)
+  const [scales, setScales] = useState<DiagramScales>(() => readDiagramScales(doc.board.diagramScales))
   const [stepsOpen, setStepsOpen] = useState(true)
   const [detailsOpen, setDetailsOpen] = useState(true)
   const [markerActive, setMarkerActive] = useState<string | null>(null)
@@ -174,8 +180,9 @@ export function Whiteboard() {
       sphereSetId: sectorState.setId,
       graphSpots,
       graphBoxes,
+      diagramScales: changedDiagramScales(scales),
     }),
-    [zones, budgetZones, groups, sectorState.lists, sectorState.setId, graphSpots, graphBoxes],
+    [zones, budgetZones, groups, sectorState.lists, sectorState.setId, graphSpots, graphBoxes, scales],
   )
   useWorkspaceSlice("board", board)
   const t = useT()
@@ -315,8 +322,8 @@ export function Whiteboard() {
       setIkigaiCenter({ x: Math.round(open.x), y: Math.round(open.y) })
       return
     }
-    setIkigaiCenter({ x: Math.round(right + IKIGAI_GAP + IKIGAI_SIZE / 2), y: Math.round((top + bottom) / 2) })
-  }, [ikigaiOn, screenToWorld])
+    setIkigaiCenter({ x: ikigaiMinCenterX(right, scales.ikigaiScale), y: Math.round((top + bottom) / 2) })
+  }, [ikigaiOn, screenToWorld, scales.ikigaiScale])
 
   const moveIkigaiGroup = useCallback(
     (dx: number, dy: number) => setIkigaiCenter((center) => ({ x: center.x + dx, y: center.y + dy })),
@@ -341,11 +348,33 @@ export function Whiteboard() {
       setWheelCenter({ x: Math.round(open.x), y: Math.round(open.y) })
       return
     }
-    setWheelCenter({ x: Math.round(right + IKIGAI_GAP + WHEEL_REACH), y: Math.round((top + bottom) / 2) })
-  }, [mode, labelView, wheelCenter, screenToWorld])
+    const placeScale = labelView === "happiness" ? scales.happinessScale : scales.spheresScale
+    setWheelCenter({ x: wheelMinCenterX(right, placeScale), y: Math.round((top + bottom) / 2) })
+  }, [mode, labelView, wheelCenter, screenToWorld, scales.happinessScale, scales.spheresScale])
 
   const budgetOn = mode === "labels" && labelView === "budget"
   const wheelOn = mode === "labels" && !budgetOn && wheelCenter !== null
+  const wheelScaleKey: DiagramScaleKey = labelView === "happiness" ? "happinessScale" : "spheresScale"
+
+  const setDiagramScale = useCallback(
+    (key: DiagramScaleKey, value: number) =>
+      setScales((current) => {
+        const next = clampDiagramScale(value, current[key])
+        return next === current[key] ? current : { ...current, [key]: next }
+      }),
+    [],
+  )
+  const resetDiagramScale = useCallback(
+    (key: DiagramScaleKey) =>
+      setScales((current) =>
+        current[key] === DEFAULT_DIAGRAM_SCALES[key] ? current : { ...current, [key]: DEFAULT_DIAGRAM_SCALES[key] },
+      ),
+    [],
+  )
+  const setIkigaiScale = useCallback((value: number) => setDiagramScale("ikigaiScale", value), [setDiagramScale])
+  const resetIkigaiScale = useCallback(() => resetDiagramScale("ikigaiScale"), [resetDiagramScale])
+  const setWheelScale = useCallback((value: number) => setDiagramScale(wheelScaleKey, value), [setDiagramScale, wheelScaleKey])
+  const resetWheelScale = useCallback(() => resetDiagramScale(wheelScaleKey), [resetDiagramScale, wheelScaleKey])
   const visibleLayer =
     mode === "clusters"
       ? clusterView
@@ -816,9 +845,9 @@ export function Whiteboard() {
       if (item) return item
       if (!viewportRef.current?.contains(top)) return null
       const point = screenToWorld(clientX, clientY)
-      return ikigaiRegionAt(point.x, point.y, ikigaiCenter)
+      return ikigaiRegionAt(point.x, point.y, ikigaiCenter, scales.ikigaiScale)
     },
-    [goalsDropOn, ikigaiCenter, markersOn, mode, screenToWorld],
+    [goalsDropOn, ikigaiCenter, markersOn, mode, screenToWorld, scales.ikigaiScale],
   )
 
   const handleTagDrag = useCallback(
@@ -1131,6 +1160,11 @@ export function Whiteboard() {
           ikigaiOn
             ? {
                 center: ikigaiCenter,
+                scale: scales.ikigaiScale,
+                defaultScale: DEFAULT_DIAGRAM_SCALES.ikigaiScale,
+                sizeName: t("diagram.name.ikigai"),
+                onScale: setIkigaiScale,
+                onResetScale: resetIkigaiScale,
                 activeId: ikigaiActive,
                 hoverId: dropHover && dropHover !== "panel" ? dropHover : null,
                 onPick: setIkigaiActive,
@@ -1142,6 +1176,11 @@ export function Whiteboard() {
           wheelOn && wheelCenter
             ? {
                 center: wheelCenter,
+                scale: scales[wheelScaleKey],
+                defaultScale: DEFAULT_DIAGRAM_SCALES[wheelScaleKey],
+                sizeName: t(labelView === "happiness" ? "diagram.name.happiness" : "diagram.name.spheres"),
+                onScale: setWheelScale,
+                onResetScale: resetWheelScale,
                 title: labelView === "happiness" ? "Happiness components" : "Life spheres",
                 sectors: sectorState.sectors,
                 counts: sectorCounts,

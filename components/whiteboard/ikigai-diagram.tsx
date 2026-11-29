@@ -7,6 +7,7 @@ import {
   OVERLAP_PARENTS,
   countTag,
   ikigaiCircleOffset,
+  ikigaiGeometry,
   type IkigaiCenter,
   type IkigaiCircleId,
   type IkigaiOverlapId,
@@ -47,8 +48,10 @@ const OVERLAP_POSITIONS: Record<IkigaiOverlapId, [number, number]> = {
   profession: [-1, 1],
 }
 
-function frameAt(center: IkigaiCenter): CSSProperties {
-  return { left: center.x - HALF, top: center.y - HALF, width: IKIGAI_SIZE, height: IKIGAI_SIZE }
+/** The box of the diagram at one size, centered on the diagram's center. */
+function frameAt(center: IkigaiCenter, scale: number): CSSProperties {
+  const { size, half } = ikigaiGeometry(scale)
+  return { left: center.x - half, top: center.y - half, width: size, height: size }
 }
 
 const halo: CSSProperties = {
@@ -102,19 +105,23 @@ export function IkigaiCircles({
   hoverRegion,
   activeLens,
   hoverLens,
+  scale,
 }: {
   center: IkigaiCenter
   activeRegion: IkigaiRegionId | null
   hoverRegion: IkigaiRegionId | null
   activeLens: IkigaiCircleId[] | null
   hoverLens: IkigaiCircleId[] | null
+  /** The size of the diagram. The drawing keeps its own units, so every part grows together. */
+  scale: number
 }) {
   const activeIds = activeLens ?? (activeRegion ? circleIds(activeRegion) : null)
   const hoverIds = hoverLens ?? (hoverRegion ? circleIds(hoverRegion) : null)
   const showHover = hoverIds !== null && hoverIds.join() !== activeIds?.join()
+  const { size } = ikigaiGeometry(scale)
   return (
-    <div data-zone="" data-ikigai="" aria-hidden="true" className="pointer-events-none absolute" style={frameAt(center)}>
-      <svg viewBox={`0 0 ${IKIGAI_SIZE} ${IKIGAI_SIZE}`} width={IKIGAI_SIZE} height={IKIGAI_SIZE} className="absolute inset-0">
+    <div data-zone="" data-ikigai="" aria-hidden="true" className="pointer-events-none absolute" style={frameAt(center, scale)}>
+      <svg viewBox={`0 0 ${IKIGAI_SIZE} ${IKIGAI_SIZE}`} width={size} height={size} className="absolute inset-0">
         <defs>
           {IKIGAI_CIRCLES.map((id) => (
             <clipPath key={id} id={`ikigai-clip-${id}`}>
@@ -188,6 +195,7 @@ export function IkigaiLabels({
   activeRegion,
   activeLens,
   lensTag,
+  scale,
 }: {
   center: IkigaiCenter
   notes: Note[]
@@ -195,11 +203,17 @@ export function IkigaiLabels({
   activeLens: IkigaiCircleId[] | null
   /** Hashtag of the selected step; the lens counts the cards that carry it. */
   lensTag: string
+  /** The size of the diagram. Names and counts are placed and sized with it. */
+  scale: number
 }) {
   const missing = activeLens ? IKIGAI_CIRCLES.find((id) => !activeLens.includes(id)) : undefined
   const lensSpot = missing ? ikigaiCircleOffset(missing) : null
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute z-[5000]" style={frameAt(center)}>
+    <div aria-hidden="true" className="pointer-events-none absolute z-[5000]" style={frameAt(center, scale)}>
+      <div
+        className="absolute top-0 left-0"
+        style={{ width: IKIGAI_SIZE, height: IKIGAI_SIZE, transform: `scale(${scale})`, transformOrigin: "0 0" }}
+      >
       {activeLens && lensSpot ? (
         <div
           className="absolute -translate-x-1/2 -translate-y-1/2"
@@ -215,12 +229,12 @@ export function IkigaiLabels({
       ) : null}
       {IKIGAI_CIRCLES.map((id) => {
         const o = ikigaiCircleOffset(id)
-        const scale = IKIGAI_LABEL_REACH / IKIGAI.d
+        const reachRatio = IKIGAI_LABEL_REACH / IKIGAI.d
         return (
           <Label
             key={id}
-            x={o.x * scale}
-            y={o.y * scale}
+            x={o.x * reachRatio}
+            y={o.y * reachRatio}
             name={CIRCLE_NAMES[id]}
             count={countTag(notes, id)}
             nameClass="text-[28px]"
@@ -250,6 +264,7 @@ export function IkigaiLabels({
         width={150}
         active={activeRegion === "ikigai"}
       />
+      </div>
     </div>
   )
 }

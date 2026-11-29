@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, type RefObject } from "react"
 import clsx from "clsx"
 import {
   getIkigaiItem,
+  ikigaiGeometry,
   ikigaiRegionAt,
+  wheelGeometry,
   type ClusterView,
   type IkigaiCenter,
   type Group,
@@ -25,6 +27,7 @@ import { SelectionBox } from "./selection-box"
 import { SortZones } from "./sort-zones"
 import { BudgetZonesLayer } from "./budget-zones"
 import { GroupAreas } from "./group-areas"
+import { DiagramResize } from "./diagram-resize"
 import { IkigaiCircles, IkigaiLabels } from "./ikigai-diagram"
 import { SectorWheel, type SectorWheelBoardState } from "./sector-wheel"
 
@@ -44,6 +47,13 @@ type PanState = {
 
 export type IkigaiBoardState = {
   center: IkigaiCenter
+  /** The size of every Ikigai diagram. All circles, overlaps and labels are derived from it. */
+  scale: number
+  defaultScale: number
+  /** Short name of the diagram for the resize controls. */
+  sizeName: string
+  onScale: (scale: number) => void
+  onResetScale: () => void
   activeId: string | null
   hoverId: string | null
   onPick: (id: string) => void
@@ -172,6 +182,7 @@ export function Board({
           (event.clientX - rect.left - v.x) / v.zoom,
           (event.clientY - rect.top - v.y) / v.zoom,
           ikigai.center,
+          ikigai.scale,
         ) !== null
     }
     pan.current = {
@@ -246,8 +257,16 @@ export function Board({
       (event.clientX - rect.left - v.x) / v.zoom,
       (event.clientY - rect.top - v.y) / v.zoom,
       ikigai.center,
+      ikigai.scale,
     )
     if (region) ikigai.onPick(region)
+  }
+
+  function toWorld(clientX: number, clientY: number) {
+    const rect = viewportRef.current?.getBoundingClientRect()
+    const v = viewRef.current
+    if (!rect) return { x: 0, y: 0 }
+    return { x: (clientX - rect.left - v.x) / v.zoom, y: (clientY - rect.top - v.y) / v.zoom }
   }
 
   const activeItem = getIkigaiItem(ikigai?.activeId)
@@ -312,6 +331,7 @@ export function Board({
         {ikigai ? (
           <IkigaiCircles
             center={ikigai.center}
+            scale={ikigai.scale}
             activeRegion={activeRegion}
             hoverRegion={hoverRegion}
             activeLens={activeLens}
@@ -371,10 +391,39 @@ export function Board({
         {ikigai ? (
           <IkigaiLabels
             center={ikigai.center}
+            scale={ikigai.scale}
             notes={notes}
             activeRegion={activeRegion}
             activeLens={activeLens}
             lensTag={activeItem?.tag ?? ""}
+          />
+        ) : null}
+
+        {ikigai ? (
+          <DiagramResize
+            center={ikigai.center}
+            half={ikigaiGeometry(ikigai.scale).half}
+            scale={ikigai.scale}
+            defaultScale={ikigai.defaultScale}
+            zoom={view.zoom}
+            name={ikigai.sizeName}
+            toWorld={toWorld}
+            onScale={ikigai.onScale}
+            onReset={ikigai.onResetScale}
+          />
+        ) : null}
+
+        {wheel ? (
+          <DiagramResize
+            center={wheel.center}
+            half={wheelGeometry(wheel.scale).outer}
+            scale={wheel.scale}
+            defaultScale={wheel.defaultScale}
+            zoom={view.zoom}
+            name={wheel.sizeName}
+            toWorld={toWorld}
+            onScale={wheel.onScale}
+            onReset={wheel.onResetScale}
           />
         ) : null}
       </div>
